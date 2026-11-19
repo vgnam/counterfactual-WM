@@ -1,0 +1,58 @@
+# Datasets of the paper (stage 2). Each is one simulator configuration (experiments/configs/sims/<simulator config>):
+# a factual collection of 8,192 episodes (or as stated) that trains predictors and readouts, and a counterfactual
+# evaluation population that scores them. Fields:
+#   simulator    runtime family (see README, "Simulators"): hand, fetch, cup, passwater, bluerov, racetrack, pusht
+#   anchor       the declared factual transition of every episode (readouts and held-out validation use it)
+#   coordinates  the coordinates scored by the paper (population) and predicted by the state readout (collection)
+#   population / readouts / epsilon_readout   another dataset's population or readouts, when shared
+#   fingertips   HandReach: an all-coordinate state readout (for these encoders) scores the fingertip coordinates
+hand:      {simulator: hand, anchor: 2, coordinates: [0, 1],
+            fingertips: {encoders: [mae_cls, dinov2s_cls],
+                         names: [fingertip_0_x, fingertip_0_z, fingertip_1_x, fingertip_1_z, fingertip_2_x,
+                                 fingertip_2_z, fingertip_3_z]}}
+cup:       {simulator: cup, anchor: 2, coordinates: [0, 1]}
+fetch:     {simulator: fetch, anchor: 2, coordinates: [0, 1, 2]}
+passwater: {simulator: passwater, anchor: 2, coordinates: [0]}
+pusht:     {simulator: pusht, anchor: 2, coordinates: [0, 1]}
+racetrack: {simulator: racetrack, anchor: 2, coordinates: [2, 3]}
+bluerov:   {simulator: bluerov, anchor: 2, coordinates: [3], epsilon_readout: bluerov32k}
+bluerov32k:  {simulator: bluerov, anchor: 2, coordinates: [3], population: bluerov, readouts: bluerov}
+bluerov128k: {simulator: bluerov, anchor: 2, coordinates: [3], population: bluerov, readouts: bluerov}
+# Fresh share of the disturbance (iid_fraction 0.25 / 0.5 / 0.75), decoded with the 100% readouts.
+hand_iid25:      {simulator: hand, anchor: 2, coordinates: [0, 1], readouts: hand}
+hand_iid50:      {simulator: hand, anchor: 2, coordinates: [0, 1], readouts: hand}
+hand_iid75:      {simulator: hand, anchor: 2, coordinates: [0, 1], readouts: hand}
+cup_iid50:       {simulator: cup, anchor: 2, coordinates: [0, 1], readouts: cup}
+fetch_iid50:     {simulator: fetch, anchor: 2, coordinates: [0, 1, 2], readouts: fetch}
+passwater_iid50: {simulator: passwater, anchor: 2, coordinates: [0], readouts: passwater}
+# HandReach stress tests: the gain-fault dial (lambda = 0.5, 1) and an external load at the palm.
+hand_affine50:  {simulator: hand, anchor: 2, coordinates: [0, 1]}
+hand_affine100: {simulator: hand, anchor: 2, coordinates: [0, 1]}
+hand_load:      {simulator: hand, anchor: 2, coordinates: [0, 1]}
+# The boat of the teaser (diagnostic toy, not a qualified benchmark): 128,000 two-transition episodes, anchor t=0.
+# current: S (mean east-west current), G (eddy speed), L (shortest eddy wavelength), D (largest phase drift).
+boat:         {simulator: boat, anchor: 0, coordinates: [0, 1], episodes: 128000,
+               current: {current: 0.5, eddies: 0.4, length: 10, drift: 0.3}}
+boat_uniform: {simulator: boat, anchor: 0, coordinates: [0, 1], episodes: 128000,
+               current: {current: 0.5, eddies: 0, length: 10, drift: 0.3}}
+boat_L1000: {simulator: boat, anchor: 0, coordinates: [0, 1], episodes: 128000,
+            current: {current: 0.5, eddies: 0.4, length: 1000, drift: 0.3}}
+boat_L20: {simulator: boat, anchor: 0, coordinates: [0, 1], episodes: 128000,
+          current: {current: 0.5, eddies: 0.4, length: 20, drift: 0.3}}
+boat_L5: {simulator: boat, anchor: 0, coordinates: [0, 1], episodes: 128000,
+         current: {current: 0.5, eddies: 0.4, length: 5, drift: 0.3}}
+boat_L2.5: {simulator: boat, anchor: 0, coordinates: [0, 1], episodes: 128000,
+           current: {current: 0.5, eddies: 0.4, length: 2.5, drift: 0.3}}
+boat_L1.25: {simulator: boat, anchor: 0, coordinates: [0, 1], episodes: 128000,
+            current: {current: 0.5, eddies: 0.4, length: 1.25, drift: 0.3}}
+boat_D0: {simulator: boat, anchor: 0, coordinates: [0, 1], episodes: 128000,
+         current: {current: 0.5, eddies: 0.4, length: 10, drift: 0}}
+boat_D1: {simulator: boat, anchor: 0, coordinates: [0, 1], episodes: 128000,
+         current: {current: 0.5, eddies: 0.4, length: 10, drift: 1}}
+boat_D3: {simulator: boat, anchor: 0, coordinates: [0, 1], episodes: 128000,
+         current: {current: 0.5, eddies: 0.4, length: 10, drift: 3}}
+# External corpora of the conditional-mean check (app:frozen-mean-checks; experiments/2_data/corpora.py): the fitted
+# episodes; <name>_val holds the report episodes. No simulator, anchor or readout.
+antmaze:      {simulator: corpus, anchor: null}
+humanoidmaze: {simulator: corpus, anchor: null}
+lewm_pusht:   {simulator: corpus, anchor: null}

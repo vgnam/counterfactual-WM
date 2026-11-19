@@ -1,0 +1,42 @@
+[build-system]
+requires = ["setuptools>=64", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "cwm"
+version = "1.0.0"
+description = "Counterfactual world models: JEPAs that reason about what if."
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+authors = [{ name = "Randall Balestriero" }, { name = "Yann LeCun" }, { name = "Kerda Varaku" }]
+keywords = ["world-models", "jepa", "counterfactual", "causal-inference"]
+# The tested versions are pinned in requirements.txt (install that first); these are the direct imports.
+dependencies = ["torch", "lightning", "stable-pretraining", "timm", "transformers", "huggingface-hub", "numpy",
+                "pyyaml", "pillow", "matplotlib"]
+
+[project.optional-dependencies]
+test = ["pytest", "ruff"]
+
+[project.urls]
+Homepage = "https://github.com/galilai-group/counterfactual-WM"
+
+[tool.setuptools.packages.find]
+include = ["cwm*"]
+
+[tool.setuptools.package-data]
+"cwm.sims.vendor" = ["LICENSE.dino_wm", "README.md"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py310"
+extend-exclude = ["outputs", "cwm/sims/vendor"]
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F", "W6"]
+ignore = ["E701", "E702", "E731"]   # compact one-line statements and small lambdas are used on purpose
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q -m 'not sim'"
+markers = ["sim: needs a simulator package and reproduces the paper's data (pytest -m sim tests/test_sims.py)"]

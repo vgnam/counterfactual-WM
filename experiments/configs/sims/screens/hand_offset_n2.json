@@ -1,0 +1,82 @@
+{
+  "family": "hand",
+  "task": "HandReachDense-v3",
+  "action_limit": 0.45,
+  "axes": [
+    0,
+    1
+  ],
+  "camera_config": {
+    "distance": 0.5,
+    "azimuth": 55,
+    "elevation": -25.0,
+    "lookat": [
+      1.0,
+      0.96,
+      0.14
+    ]
+  },
+  "seed": 3008000000,
+  "parents": 256,
+  "fields": 64,
+  "save_frames": false,
+  "behavior_policy": "hand_reach_ik",
+  "terminal_policy": "absorbing",
+  "design_population": "Task-directed two-transition prefixes; independently randomized uniform factual action and unchanged uniform alternative query law at the fixed t=2 anchor.",
+  "benchmark_design": {
+    "iid_fraction": 1.0,
+    "temporal_smoothness_steps": 4.0,
+    "action_gain": 1.1455579993486424,
+    "disturbance_scale": 0.4739784696868478,
+    "native_steps_per_transition": 4,
+    "oracle_r2_target": 0.5,
+    "oracle_r2_tolerance": 0.08,
+    "factual_copy_r2_max": 0.6,
+    "coordinate_groups": {
+      "wrist": [
+        0,
+        1
+      ],
+      "joint_angles": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        16,
+        17,
+        18,
+        19,
+        20,
+        21,
+        22,
+        23
+      ]
+    },
+    "primary_group": "wrist"
+  },
+  "innovation_variance": 1.0,
+  "native_steps_per_transition": 4,
+  "field_time_only": true,
+  "field_time_scale_steps": 4.0,
+  "audit_coordinates": [
+    0,
+    1
+  ],
+  "sampling_rng_version": "independent_native_audit_v1",
+  "policy_uniform_probability": 0.25,
+  "policy_exploration": 0.03,
+  "factual_action_policy": "uniform",
+  "query_native_steps_per_transition": 2
+}

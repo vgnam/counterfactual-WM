@@ -1,0 +1,21 @@
+{
+  "name": "MAE-B",
+  "model": "vit_base_patch16_224.mae",
+  "hub": "timm/vit_base_patch16_224.mae",
+  "revision": "a64dffd137c0cc3b09d9a1f55fa70fbddd3bf53a",
+  "file_sha256": "78f46071f3e02ef39b9686a54c69b2f36c9d7f2c57f3ea5ca9ffc2d62ce4c3ba",
+  "state_sha256": "71d44370d365a7ffe8f1464e7b260386f2c257a54c806a28b20cca388dc4e09a",
+  "pool": "native",
+  "size": 224,
+  "mean": [
+    0.485,
+    0.456,
+    0.406
+  ],
+  "std": [
+    0.229,
+    0.224,
+    0.225
+  ],
+  "license": "cc-by-nc-4.0"
+}

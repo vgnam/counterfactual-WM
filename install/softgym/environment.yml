@@ -1,0 +1,31 @@
+# conda env create -p <prefix> -f environment.yml   (see README.md)
+# Python 3.7 + the headers/tools needed to build PyFleX (see README.md). Versions are those of the
+# original `softgym` env that produced the PassWater data.
+name: softgym
+channels:
+  - conda-forge
+  - nvidia/label/cuda-11.8.0
+  - nodefaults
+dependencies:
+  - python=3.7.12
+  - numpy=1.19.5
+  - scipy=1.7.3
+  - pybind11=2.9.2
+  - cmake=3.22.3
+  # FindCUDA needs an nvcc + CUDA headers; the module links the CUDA 9.2 runtime (README.md, step 2).
+  - nvidia/label/cuda-11.8.0::cuda-nvcc=11.8.89
+  - nvidia/label/cuda-11.8.0::cuda-cudart-dev=11.8.89
+  - nvidia/label/cuda-11.8.0::cuda-cudart=11.8.89     # else conda-forge's 13.x is pulled in
+  - nvidia/label/cuda-11.8.0::cuda-cccl=11.8.89
+  # OpenGL/EGL headers and link-time libraries for PyFleX's renderer.
+  - mesalib=24.1.1
+  - freeglut=3.2.2
+  - xorg-xproto=7.0.31          # X11/X.h, needed by freeglut.h
+  - mesa-libegl-devel-cos7-x86_64=18.3.4
+  - libglvnd-devel-cos7-x86_64=1.0.1
+  # C/C++ runtime of the original env (conda-forge would otherwise pick a newer one).
+  - libgcc-ng=15.2.0
+  - libstdcxx-ng=15.2.0
+  - pip
+  - pip:
+    - -r requirements.txt

@@ -1,0 +1,49 @@
+# Predictor fits of the paper (stage 3), by tag. A block expands to datasets x encoders x seeds x histories x
+# data-size limits; a fit shared by several tags (same key, see cwm.registry.fit_key) is trained once.
+recipes:
+  # Selected on held-out factual error over the seven benchmarks (tag sweep); used for every reported fit.
+  final: {hidden: [1024, 1024], weight_decay: 0.3, anchor_only: false, validation_interval: 100}
+  # The first recipe (the "orig." arm of tab:wm-quality).
+  original: {hidden: [512, 512], weight_decay: 0.0001, anchor_only: true, validation_interval: 500}
+  # The boat teaser and field study fit both decays and keep the lower held-out factual error.
+  lowdecay: {hidden: [1024, 1024], weight_decay: 0.0001, anchor_only: false, validation_interval: 100}
+defaults: {seeds: [0, 1, 2], histories: [1], limits: [null], recipe: final}
+sweep_grid: {anchor_only: [true, false], weight_decay: [0.0001, 0.05, 0.3], width: [256, 512, 1024]}
+tags:
+  final:      # fig:main-cf, tab:main-cf, tab:wm-quality, closed-loop planning
+    - {datasets: [hand, cup, fetch, passwater, pusht, bluerov], encoders: [mae_cls, dinov2s_cls]}
+  dinob:      # DINOv2-B in fig:main-cf, fig:scaling, tab:data-size
+    - {datasets: [hand, cup, fetch, passwater, pusht, bluerov], encoders: [dinov2b_cls]}
+    - {datasets: [bluerov32k], encoders: [dinov2b_cls], limits: [null, 6553, 13107]}
+    - {datasets: [bluerov128k], encoders: [dinov2b_cls], limits: [null, 52428]}
+  limits:     # fig:scaling, tab:data-size
+    - {datasets: [hand, cup, fetch, passwater], encoders: [mae_cls], limits: [819, 1638, 3276]}
+  blue32k:    # fig:scaling, tab:data-size, closed-loop planning (BlueROV2)
+    - {datasets: [bluerov32k], encoders: [mae_cls, dinov2s_cls], limits: [null, 6553, 13107]}
+  blue128k:
+    - {datasets: [bluerov128k], encoders: [mae_cls, dinov2s_cls], limits: [null, 52428]}
+  planning:   # closed-loop planning: the final fits of the planned benchmarks (shared with tags final and blue32k)
+    - {datasets: [hand, cup, fetch, passwater, bluerov32k], encoders: [mae_cls, dinov2s_cls]}
+  hist:       # fig:pinned-hand-iid-history, fig:pinned-iid-history-*, tab:pinned-*-iid*
+    - {datasets: [hand, cup, fetch, passwater, hand_iid50, cup_iid50, fetch_iid50, passwater_iid50],
+       encoders: [mae_cls, dinov2s_cls], histories: [1, 2, 3]}
+    - {datasets: [hand_iid25, hand_iid75], encoders: [mae_cls], histories: [1, 2, 3]}
+  dial:       # fig:stress-learned, tab:dial-learned
+    - {datasets: [hand_affine50, hand_affine100], encoders: [mae_cls, dinov2s_cls]}
+  load:       # fig:stress-learned, tab:plant-learned
+    - {datasets: [hand_load], encoders: [mae_cls, dinov2s_cls]}
+  enc4:       # tab:encoder-breadth
+    - {datasets: [hand, cup, fetch, passwater, pusht, bluerov],
+       encoders: [dinov3b_global, siglipb_global, clipb_global, eva02b_global]}
+  original:   # tab:wm-quality, orig. arm
+    - {datasets: [hand, cup, fetch, passwater, pusht], encoders: [mae_cls, dinov2s_cls], recipe: original}
+    - {datasets: [bluerov], encoders: [mae_cls], recipe: original}
+  sweep:      # recipe selection (app:factual-fitting): one seed, every point of sweep_grid
+    - {datasets: [hand, cup, fetch, passwater, pusht, racetrack, bluerov], encoders: [mae_cls], seeds: [0],
+       recipe: sweep}
+  boat:       # fig:teaser, fig:boat-field, tab:boat-field
+    - {datasets: [boat, boat_L1000, boat_L20, boat_L5, boat_L2.5, boat_L1.25, boat_D0, boat_D1, boat_D3, boat_uniform],
+       encoders: [mae_cls], seeds: [0], recipe: [final, lowdecay]}
+  conditional:   # app:frozen-mean-checks: the same predictor with four frames of history on external corpora
+    - {datasets: [antmaze, humanoidmaze, lewm_pusht], encoders: [dinov2s_cls], seeds: [0], histories: [4]}
+    - {datasets: [antmaze, humanoidmaze], encoders: [vjepa2l], seeds: [0], histories: [4]}

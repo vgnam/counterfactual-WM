@@ -1,0 +1,38 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install 'ruff==0.15.12'
+      - run: ruff check cwm experiments tests --output-format=github
+
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      # CPU wheels: the tests fit tiny models on CPU; no simulator, GPU or checkpoint download is needed.
+      - run: pip install torch==2.11.0 torchvision==0.26.0 --index-url https://download.pytorch.org/whl/cpu
+      - run: >-
+          pip install "stable-pretraining @ git+https://github.com/galilai-group/stable-pretraining@ab836bf699a2be712dfcf980a5eb70d36391e876"
+          lightning==2.6.1 timm==1.0.26 transformers==5.4.0 huggingface_hub==1.31.0 numpy==2.4.6 PyYAML==6.0.3
+          pillow==12.1.1 matplotlib==3.11.2 pytest==8.4.2
+      - run: pip install --no-deps -e .
+      - run: pytest

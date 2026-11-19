@@ -1,0 +1,77 @@
+{
+  "controller": {
+    "environment": "pusht",
+    "controller_mechanism": "bounded_bias",
+    "controller_bias_scale": 0.4739784696868478,
+    "controller_action_limit": 0.35,
+    "pusht_control_hz": 10,
+    "lengthscale": 1.0,
+    "innovation_variance": 1.0,
+    "field_time_only": true,
+    "field_temporal_lengthscale": 4.0
+  },
+  "behavior_policy": "pusht_pretrained_diffusion",
+  "terminal_policy": "absorbing",
+  "design_population": "Task-directed two-transition prefixes; randomized uniform factual/query commands; all t=2 anchors retained.",
+  "action_limit": 0.35,
+  "benchmark_design": {
+    "iid_fraction": 1.0,
+    "temporal_smoothness_steps": 4.0,
+    "action_gain": 1.472860284876826,
+    "disturbance_scale": 0.4739784696868478,
+    "native_steps_per_transition": 4,
+    "oracle_r2_target": 0.5,
+    "oracle_r2_tolerance": 0.08,
+    "factual_copy_r2_max": 0.6,
+    "coordinate_groups": {
+      "pusher_position": [
+        0,
+        1
+      ],
+      "block_pose": [
+        2,
+        3,
+        4,
+        5
+      ],
+      "velocities": [
+        6,
+        7,
+        8,
+        9,
+        10
+      ]
+    },
+    "primary_group": "pusher_position"
+  },
+  "innovation_variance": 1.0,
+  "action_gain": 1.472860284876826,
+  "native_steps_per_transition": 4,
+  "field_time_only": true,
+  "field_time_scale_steps": 4.0,
+  "audit_coordinates": [
+    0,
+    1
+  ],
+  "sampling_rng_version": "independent_native_audit_v1",
+  "policy_uniform_probability": 0.25,
+  "policy_exploration": 0.03,
+  "factual_action_policy": "uniform",
+  "push_reset_distribution": "native",
+  "behavior_checkpoint": {
+    "hub": "lerobot/diffusion_pusht",
+    "revision": "84a7c23178445c6bbf7e1a884ff497017910f653",
+    "file": "model.safetensors"
+  },
+  "collection": {
+    "seed": 2860000000,
+    "parents": 8192,
+    "fields": 128
+  },
+  "population": {
+    "seed": 2440000000,
+    "parents": 512,
+    "fields": 128,
+    "save_frames": true
+  }
+}

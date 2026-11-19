@@ -1,0 +1,6 @@
+# Install after requirements.txt with:  pip install --no-deps -r requirements-nodeps.txt
+# --no-deps is required: both packages declare pins that conflict with requirements.txt and are not used here
+# (highway-env would replace pygame 2.6.1, which rendered Racetrack; this LeRobot revision pins gymnasium 0.29.1).
+# Only LeRobot's diffusion policy classes are imported, to run the frozen Push-T behavior policy.
+highway-env==1.12.1
+lerobot @ https://github.com/huggingface/lerobot/archive/3c0a209f9fac4d2a57617e686a7f2a2309144ba2.tar.gz#sha256=442f3e7a850c49c21718352a9ba5612d5a3a44db205129e748fce2b8a67cd806

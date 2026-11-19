@@ -1,0 +1,64 @@
+{
+  "family": "highway",
+  "task": "racetrack-v0",
+  "axes": [
+    0
+  ],
+  "field_state_scale": [
+    20.0,
+    20.0,
+    1.0,
+    1.0
+  ],
+  "behavior_policy": "lane_follow",
+  "terminal_policy": "absorbing",
+  "design_population": "Task-directed two-transition prefixes; independently randomized uniform factual action and unchanged uniform alternative query law at the fixed t=2 anchor.",
+  "action_limit": 0.35,
+  "benchmark_design": {
+    "iid_fraction": 1.0,
+    "temporal_smoothness_steps": 4.0,
+    "action_gain": 0.30799999999999994,
+    "disturbance_scale": 0.112,
+    "native_steps_per_transition": 1,
+    "oracle_r2_target": 0.5,
+    "oracle_r2_tolerance": 0.08,
+    "factual_copy_r2_max": 0.6,
+    "coordinate_groups": {
+      "heading_lane": [
+        2,
+        3
+      ],
+      "world_position": [
+        0,
+        1
+      ]
+    },
+    "primary_group": "heading_lane"
+  },
+  "innovation_variance": 1.0,
+  "action_gain": 0.30799999999999994,
+  "native_steps_per_transition": 1,
+  "field_time_only": true,
+  "field_time_scale_steps": 4.0,
+  "disturbance_scale": 0.112,
+  "audit_coordinates": [
+    2,
+    3
+  ],
+  "sampling_rng_version": "independent_native_audit_v1",
+  "policy_uniform_probability": 0.25,
+  "policy_exploration": 0.03,
+  "factual_action_policy": "uniform",
+  "mechanism": "lane_goal_bias",
+  "collection": {
+    "seed": 2830000000,
+    "parents": 8192,
+    "fields": 128
+  },
+  "population": {
+    "seed": 2390000000,
+    "parents": 256,
+    "fields": 128,
+    "save_frames": true
+  }
+}

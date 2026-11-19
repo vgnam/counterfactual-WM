@@ -1,0 +1,80 @@
+{
+  "controller": {
+    "environment": "episode_bluerov",
+    "controller_mechanism": "bounded_bias",
+    "controller_action_limit": 0.35,
+    "controller_bias_scale": 0.4739784696868478,
+    "lengthscale": 1.0,
+    "camera": "world_follow",
+    "camera_config": {
+      "distance": 1.6,
+      "azimuth": 90.0,
+      "elevation": -10.0
+    },
+    "camera_anchor": null,
+    "controller_step_repeats": 1,
+    "innovation_variance": 1.0,
+    "field_time_only": true,
+    "field_temporal_lengthscale": 4.0,
+    "native_step_repeats": 1
+  },
+  "behavior_policy": "bluerov_goal",
+  "terminal_policy": "absorbing",
+  "design_population": "Unfiltered continuing t=2, same reset law; independent uniform factual and three query commands at anchor",
+  "action_limit": 0.35,
+  "benchmark_design": {
+    "iid_fraction": 1.0,
+    "temporal_smoothness_steps": 4.0,
+    "action_gain": 1.472860284876826,
+    "disturbance_scale": 0.4739784696868478,
+    "native_steps_per_transition": 20,
+    "oracle_r2_target": 0.5,
+    "oracle_r2_tolerance": 0.08,
+    "factual_copy_r2_max": 0.6,
+    "coordinate_groups": {
+      "pitch": [
+        3
+      ],
+      "pose": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6
+      ],
+      "velocities": [
+        7,
+        8,
+        9,
+        10,
+        11
+      ]
+    },
+    "primary_group": "pitch"
+  },
+  "innovation_variance": 1.0,
+  "action_gain": 1.472860284876826,
+  "native_steps_per_transition": 20,
+  "field_time_only": true,
+  "field_time_scale_steps": 4.0,
+  "audit_coordinates": [
+    3
+  ],
+  "sampling_rng_version": "independent_native_audit_v1",
+  "policy_exploration": 0.03,
+  "policy_uniform_probability": 0.25,
+  "factual_action_policy": "uniform",
+  "collection": {
+    "seed": 2840000000,
+    "parents": 8192,
+    "fields": 128
+  },
+  "population": {
+    "seed": 2200000000,
+    "parents": 512,
+    "fields": 128,
+    "save_frames": true
+  }
+}

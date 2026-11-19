@@ -1,0 +1,21 @@
+{
+  "name": "SigLIP 2-B",
+  "model": "vit_base_patch16_siglip_224.v2_webli",
+  "hub": "timm/vit_base_patch16_siglip_224.v2_webli",
+  "revision": "4c3661e5ac879a276ddc5ddc6d3f0ecc78fd5d82",
+  "file_sha256": "9106b0d8d9d02ea90fc3571fffd1557cf444736f695ee40b1e57c856bc3d9494",
+  "state_sha256": "b348ffaedbca7b259cfea05e2300a923ea8f8578a019ba4fa2c03f8dde631f23",
+  "pool": "patch_mean",
+  "size": 224,
+  "mean": [
+    0.5,
+    0.5,
+    0.5
+  ],
+  "std": [
+    0.5,
+    0.5,
+    0.5
+  ],
+  "license": "apache-2.0"
+}

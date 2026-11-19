@@ -1,0 +1,21 @@
+{
+  "name": "DINOv3-B",
+  "model": "vit_base_patch16_dinov3.lvd1689m",
+  "hub": "timm/vit_base_patch16_dinov3.lvd1689m",
+  "revision": "c6a5fb7d12bbd3cf3b0079253141c3332aaed7da",
+  "file_sha256": "1f9ed8a2378d65e24bb710ba522ac9fa7be4e036d7aefb4384ce022833926332",
+  "state_sha256": "3f8dc665e40a0c9764de126f8eeacd4243b5c9189548bf245e9dc545c323528a",
+  "pool": "native",
+  "size": 224,
+  "mean": [
+    0.485,
+    0.456,
+    0.406
+  ],
+  "std": [
+    0.229,
+    0.224,
+    0.225
+  ],
+  "license": "dinov3-license"
+}

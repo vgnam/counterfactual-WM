@@ -1,0 +1,21 @@
+{
+  "name": "DINOv2-S",
+  "model": "vit_small_patch14_dinov2.lvd142m",
+  "hub": "timm/vit_small_patch14_dinov2.lvd142m",
+  "revision": "4610ca143709d58a633b6397a74412c2c3842454",
+  "file_sha256": "04d27f3400d059fc0cfd7d17dd1909a75bf3ea8fb3eeb48b97cb99e57ee20081",
+  "state_sha256": "4021d9c1c0931d3ae09f8701e8b17a7383bca9f69dfe918f70de68fa5e3adb88",
+  "pool": "native",
+  "size": 224,
+  "mean": [
+    0.485,
+    0.456,
+    0.406
+  ],
+  "std": [
+    0.229,
+    0.224,
+    0.225
+  ],
+  "license": "apache-2.0"
+}

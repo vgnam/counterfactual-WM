@@ -1,0 +1,52 @@
+{
+  "hand": {
+    "physical": "83aa8d1beb2deffac29a434b549d19f716adeb840050dff773ab902031ccc3a7",
+    "actions": "922b39b7b2804a4f2324034318e7555373523c2b2647d531a0ed2d9e04631ae2",
+    "epsilon": "0ae480ff85a9ca04cdd0d2077e77c115c2798261c01f953442d0b23b8efa8afd"
+  },
+  "cup": {
+    "physical": "764e592f3dd0fa6ba4f93abc3137f473dc89e179c038ec5c3640364000508a48",
+    "actions": "4e71b0cc1cb28c619ad85f6328077e9a01a075ad37c1de2b82fcf6eba3132f37",
+    "epsilon": "8e0ab167dbed584b1c7ff5a5e5874e99c0c12e8c7a0adf14b4d5f888786e32d5"
+  },
+  "fetch": {
+    "physical": "c2bd982d9f080e806d69213c0c8755af0d097d07ba67cf1ab2983370accd8fb2",
+    "actions": "fb967c2f94780ae582fa62961e3c8799e67796c21840aecd15d2d2184a03496c",
+    "epsilon": "87b8ed2841565504a8ab07a721c5c9a21b4d0e9e5d8a69bc11d829fc693b0016"
+  },
+  "passwater": {
+    "physical": "8aadbee270c5c35dee65b03126666599f402ef114ed0515bfb5202a1b8f31eed",
+    "actions": "fe4f3bc61f70bfb1e86f5f46cf907d7e288cb079a42f866f065dbb4d3be7fb0c",
+    "epsilon": "36b711242352364ad4d1ade3f03605e15b88cfb99123a7a3087de35fca20a9d0"
+  },
+  "racetrack": {
+    "physical": "e2753e891959ffd5090e31414134bd54906bdcd715bd472639781967cbdf7dbb",
+    "actions": "2021b2ddf98b8905f381a679fee4d88928f24910140175a18c9bbf0b311f0e6f",
+    "epsilon": "34aeb3719caabd928ddcff3167814ca1c64c2dcdd52d8f2306414cf9f501fa81"
+  },
+  "pusht": {
+    "physical": "2a510249f746b384bd397dcc46d5639739f07e1ece287b3723dc6235bd15f792",
+    "actions": "b91414228501c2fe62b6dd245825a5003b461f1f1c71edc94fa925d987568474",
+    "epsilon": "2a33d0cb0822b7b675b91c93631c8034774670b01f620d854873ef2af4f0f7e3"
+  },
+  "bluerov": {
+    "physical": "b30245a64333a067254fdca2229db1dd60dd3ff54c29593a28d53910b55501f3",
+    "actions": "a6e2bd7b48d6269d33b53a9f5cbf1e2d1e6b6697f55162f036ae9008a11d6734",
+    "epsilon": "edae7e52504433aaaecb2753975b6e91d20aa4c08d97af71cbe548194b4711a0"
+  },
+  "hand_iid50": {
+    "physical": "5880f37990dc88894cd59462a901e9fb12c3dbc3f99abaccb02e0669b1088aae",
+    "actions": "2a40155ad33e66ed9f824e7196648e2d5b81365bec5fc34495c677536ff1e68c",
+    "epsilon": "339913999a778f5c89049587ec51fa2cd973a425121f7614ba378af7c4ea3987"
+  },
+  "hand_affine50": {
+    "physical": "0227cff21a4b5c31db26d44188a0f0cabf2c0f9bc96dba759380b4871305a965",
+    "actions": "e493f3f7468ffb10d8647f85e9027cc9b3c1f4334aaf1f429f7af2a5f9f8da25",
+    "epsilon": "04b7d3450a7205b1e2bc51b205b7c01bc74320e5294028fafe4d651023bec338"
+  },
+  "hand_load": {
+    "physical": "ef2d7d5468c644945f1e769c2ed43ed991b5c8aefd03344854308f767b0c7540",
+    "actions": "2c453f6abd95259fb13254b2d40229f313849d3fc29d8853cb52649e8bce88e5",
+    "epsilon": "c45df38052e820cce8cf1c61b14c797ac02b5e8240087f1e7a7788c9ddf46f35"
+  }
+}

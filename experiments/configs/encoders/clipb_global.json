@@ -1,0 +1,21 @@
+{
+  "name": "CLIP-B",
+  "model": "vit_base_patch16_clip_224.laion2b",
+  "hub": "timm/vit_base_patch16_clip_224.laion2b",
+  "revision": "fbadfdd1c0e903c58855b70ae04740b22da9d305",
+  "file_sha256": "35fcf20089626ce1534aa3d4d8d97a02ca79e171a1735d0c8d58e150eded9ad5",
+  "state_sha256": "36eadcba3b1036e431b0943aac5c92d9e1025a35108e37513777c5693a71c8d3",
+  "pool": "native",
+  "size": 224,
+  "mean": [
+    0.48145466,
+    0.4578275,
+    0.40821073
+  ],
+  "std": [
+    0.26862954,
+    0.26130258,
+    0.27577711
+  ],
+  "license": "apache-2.0"
+}

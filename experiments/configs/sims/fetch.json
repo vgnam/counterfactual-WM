@@ -1,0 +1,79 @@
+{
+  "family": "fetch",
+  "task": "FetchReachDense-v4",
+  "axes": [
+    0,
+    1,
+    2
+  ],
+  "camera_config": {
+    "distance": 1.5,
+    "azimuth": 132,
+    "elevation": -20,
+    "lookat": [
+      1.34,
+      0.75,
+      0.72
+    ]
+  },
+  "action_limit": 0.48,
+  "field_state_scale": [
+    0.3,
+    0.3,
+    0.3,
+    1.0,
+    1.0
+  ],
+  "behavior_policy": "fetch_reach",
+  "terminal_policy": "absorbing",
+  "design_population": "Task-directed two-transition prefixes; independently randomized uniform factual action and unchanged uniform alternative query law at the fixed t=2 anchor.",
+  "benchmark_design": {
+    "iid_fraction": 1.0,
+    "temporal_smoothness_steps": 4.0,
+    "action_gain": 0.9391666666666667,
+    "disturbance_scale": 0.54,
+    "native_steps_per_transition": 8,
+    "oracle_r2_target": 0.5,
+    "oracle_r2_tolerance": 0.08,
+    "factual_copy_r2_max": 0.6,
+    "coordinate_groups": {
+      "gripper_position": [
+        0,
+        1,
+        2
+      ],
+      "gripper_fingers": [
+        3,
+        4
+      ]
+    },
+    "primary_group": "gripper_position"
+  },
+  "innovation_variance": 1.0,
+  "action_gain": 0.9391666666666667,
+  "native_steps_per_transition": 8,
+  "field_time_only": true,
+  "field_time_scale_steps": 4.0,
+  "disturbance_scale": 0.54,
+  "audit_coordinates": [
+    0,
+    1,
+    2
+  ],
+  "sampling_rng_version": "independent_native_audit_v1",
+  "policy_uniform_probability": 0.25,
+  "policy_exploration": 0.03,
+  "factual_action_policy": "uniform",
+  "mechanism": "position_goal_bias",
+  "collection": {
+    "seed": 2820000000,
+    "parents": 8192,
+    "fields": 128
+  },
+  "population": {
+    "seed": 2380000000,
+    "parents": 256,
+    "fields": 128,
+    "save_frames": true
+  }
+}

@@ -1,0 +1,60 @@
+{
+  "name": "closed_loop_v2",
+  "seed_base": 3109000000,
+  "planning_steps": 3,
+  "conditions": [
+    "persistent",
+    "fresh",
+    "none"
+  ],
+  "condition_law": {
+    "persistent": "One Gaussian driver per episode, held for the two warm-up and all planning transitions (a fixed fault drawn from the benchmark marginal).",
+    "fresh": "Independent driver per transition: the benchmark's own disturbance law (control condition).",
+    "none": "Zero disturbance (planner/model reference)."
+  },
+  "arms": [
+    "trained_predictor",
+    "counterfactual"
+  ],
+  "warm_up": "Native reset, then the benchmark's two behavior-policy prefix transitions under the condition's drivers.",
+  "goal": "Target coordinates reached from the warmed-up state by one uniform command (goal_command) under the persistent fault (persistent) or zero disturbance (fresh, none); hence reachable in one transition by an admissible command.",
+  "cem_population": 256,
+  "cem_elites": 32,
+  "cem_iterations": 4,
+  "cost": "Sum over scored coordinates of squared decoded-prediction minus goal, divided by the coordinate's factual-outcome standard deviation on the evaluation cohort.",
+  "success": "Standardized RMS distance of the TRUE simulator coordinates to the goal after the last planning step below 0.2; full success-versus-tolerance curves are also reported.",
+  "success_tolerance": 0.2,
+  "episodes_per_predictor_seed": 100,
+  "predictor_seeds": [
+    0,
+    1,
+    2
+  ],
+  "cells": {
+    "hand": {
+      "fit": "hand"
+    },
+    "cup": {
+      "fit": "cup"
+    },
+    "fetch": {
+      "fit": "fetch"
+    },
+    "bluerov": {
+      "fit": "bluerov32k"
+    },
+    "passwater": {
+      "fit": "passwater",
+      "tasks": [
+        "retry"
+      ]
+    }
+  },
+  "horizon_note": "Three planning transitions after the two warm-up transitions: the native BlueROV2 episode is 100 native steps (5 transitions of 20) and FetchReach 50 native steps (6 transitions of 8); a longer horizon would end in the absorbing terminal state. Set from the native limits after a 2-episode smoke run, before any full run.",
+  "retry_conditions": [
+    "fresh",
+    "none"
+  ],
+  "retry_attempts": 3,
+  "retry_law": "Same event: native reset, the two behavior-policy prefix transitions and one event transition with drivers from the benchmark law (fresh) or zero (none). Goal: coordinates reached by goal_command in the event. Attempt 1 plans with the trained predictor in both arms; each further attempt replays the event (same state, same disturbance) and plans again, the counterfactual arm adding the chart residual of its previous attempt. Success: same tolerance as replanning, after each attempt; headline after the third."
+}

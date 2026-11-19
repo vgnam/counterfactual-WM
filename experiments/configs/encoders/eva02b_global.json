@@ -1,0 +1,21 @@
+{
+  "name": "EVA-02-B",
+  "model": "eva02_base_patch14_224.mim_in22k",
+  "hub": "timm/eva02_base_patch14_224.mim_in22k",
+  "revision": "0ecfe3fab2be96198054b55157bd448097ba1828",
+  "file_sha256": "a8f6984e7baf3d935b3c0d834e3fe1df5ebfe1d91f2e034041d1e0bf0afbed7b",
+  "state_sha256": "6a7df1da2aa3cd401c209058d4b5c2256b070ce6860c059554cf3c4ffc1b6a58",
+  "pool": "native",
+  "size": 224,
+  "mean": [
+    0.48145466,
+    0.4578275,
+    0.40821073
+  ],
+  "std": [
+    0.26862954,
+    0.26130258,
+    0.27577711
+  ],
+  "license": "mit"
+}

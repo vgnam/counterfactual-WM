@@ -1,0 +1,29 @@
+# PassWater (SoftGym / PyFleX) environment, pip part; installed by environment.yml (see README.md).
+# The complete pip set of the environment that produced the PassWater data (numpy, scipy and pybind11 come from
+# conda). SoftGym imports imageio, moviepy, pyquaternion etc. at module load, so do not trim it.
+certifi==2026.6.17
+charset-normalizer==3.4.8
+cloudpickle==1.2.2
+decorator==4.4.2
+future==1.0.0
+gym==0.14.0
+h5py==3.8.0
+idna==3.10
+imageio==2.31.2
+imageio-ffmpeg==0.5.1
+importlib-metadata==6.7.0
+joblib==1.3.2
+moviepy==1.0.3
+opencv-python==4.1.1.26
+Pillow==9.5.0
+PyYAML==6.0.1
+proglog==0.1.12
+pyglet==1.3.2
+pyquaternion==0.9.9
+requests==2.31.0
+Shapely==1.8.5.post1
+six==1.17.0
+tqdm==4.68.2
+typing_extensions==4.7.1
+urllib3==2.0.7
+zipp==3.15.0

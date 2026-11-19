@@ -1,0 +1,80 @@
+{
+  "family": "softgym",
+  "task": "PassWater",
+  "variations": 256,
+  "action_limit": 0.45,
+  "axes": [
+    0
+  ],
+  "field_state_scale": [
+    0.3,
+    0.3,
+    0.3,
+    0.3,
+    0.3,
+    0.3,
+    0.3
+  ],
+  "camera_config": {
+    "pos": [
+      0.55,
+      2.2,
+      1.0
+    ],
+    "angle": [
+      0,
+      -1.134464,
+      0
+    ]
+  },
+  "behavior_policy": "water_transport",
+  "terminal_policy": "absorbing",
+  "design_population": "Task-directed two-transition prefixes; independently randomized uniform factual action and unchanged uniform alternative query law at the fixed t=2 anchor.",
+  "benchmark_design": {
+    "iid_fraction": 0.5,
+    "temporal_smoothness_steps": 4.0,
+    "action_gain": 1.0888888888888888,
+    "disturbance_scale": 0.5,
+    "native_steps_per_transition": 22,
+    "oracle_r2_target": 0.5,
+    "oracle_r2_tolerance": 0.08,
+    "factual_copy_r2_max": 0.6,
+    "coordinate_groups": {
+      "glass_position": [
+        0
+      ],
+      "water": [
+        4,
+        5,
+        6
+      ]
+    },
+    "primary_group": "glass_position"
+  },
+  "innovation_variance": 0.5,
+  "action_gain": 1.0888888888888888,
+  "native_steps_per_transition": 22,
+  "field_time_only": true,
+  "field_time_scale_steps": 4.0,
+  "disturbance_scale": 0.5,
+  "audit_coordinates": [
+    0
+  ],
+  "sampling_rng_version": "independent_native_audit_v1",
+  "policy_uniform_probability": 0.25,
+  "policy_exploration": 0.03,
+  "factual_action_policy": "uniform",
+  "consistent_glass_boundary": true,
+  "mechanism": "position_goal_bias",
+  "collection": {
+    "seed": 2850000000,
+    "parents": 8192,
+    "fields": 4
+  },
+  "population": {
+    "seed": 2251000000,
+    "parents": 128,
+    "fields": 4,
+    "save_frames": true
+  }
+}

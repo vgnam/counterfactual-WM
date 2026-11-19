@@ -1,0 +1,84 @@
+{
+  "buckets": {
+    "frame": {
+      "stl": "bluerov2_frame.stl",
+      "material": {
+        "rgba": [
+          0.12,
+          0.12,
+          0.14,
+          1.0
+        ],
+        "specular": 0.3,
+        "shininess": 0.3
+      }
+    },
+    "shell": {
+      "stl": "bluerov2_shell.stl",
+      "material": {
+        "rgba": [
+          0.95,
+          0.78,
+          0.05,
+          1.0
+        ],
+        "specular": 0.4,
+        "shininess": 0.5
+      }
+    },
+    "hardware": {
+      "stl": "bluerov2_hardware.stl",
+      "material": {
+        "rgba": [
+          0.55,
+          0.58,
+          0.6,
+          1.0
+        ],
+        "specular": 0.5,
+        "shininess": 0.4
+      }
+    },
+    "yellow": {
+      "stl": "bluerov2_yellow.stl",
+      "material": {
+        "rgba": [
+          0.85,
+          0.65,
+          0.05,
+          1.0
+        ],
+        "specular": 0.4,
+        "shininess": 0.4
+      }
+    },
+    "tan": {
+      "stl": "bluerov2_tan.stl",
+      "material": {
+        "rgba": [
+          0.78,
+          0.62,
+          0.45,
+          1.0
+        ],
+        "specular": 0.2,
+        "shininess": 0.2
+      }
+    },
+    "red": {
+      "stl": "bluerov2_red.stl",
+      "material": {
+        "rgba": [
+          0.85,
+          0.18,
+          0.15,
+          1.0
+        ],
+        "specular": 0.4,
+        "shininess": 0.4,
+        "emission": 0.05
+      }
+    }
+  },
+  "target_length_m": 0.9
+}

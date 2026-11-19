@@ -1,0 +1,12 @@
+{
+  "name": "V-JEPA 2-L",
+  "model": "facebook/vjepa2-vitl-fpc64-256",
+  "hub": "facebook/vjepa2-vitl-fpc64-256",
+  "revision": "b3c1679b7c34d3255ef3547f27c7b226aefab26f",
+  "state_sha256": "cc40c308a891fd91b2c77eb895873a895978ad780c396c258c88419a83b084aa",
+  "pool": "video_clip",
+  "size": 256,
+  "mean": [0.485, 0.456, 0.406],
+  "std": [0.229, 0.224, 0.225],
+  "license": "see the model card"
+}

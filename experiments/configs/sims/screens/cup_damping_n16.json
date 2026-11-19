@@ -1,0 +1,45 @@
+{
+  "family": "dmc",
+  "task": "ball_in_cup/catch",
+  "camera_id": 1,
+  "seed": 3010100000,
+  "parents": 128,
+  "fields": 32,
+  "save_frames": false,
+  "behavior_policy": "cup_pretrained_ddpg",
+  "terminal_policy": "absorbing",
+  "design_population": "Task-directed two-transition prefixes; randomized uniform factual/query commands; all t=2 anchors retained.",
+  "action_limit": 0.35,
+  "benchmark_design": {
+    "iid_fraction": 1.0,
+    "temporal_smoothness_steps": 4.0,
+    "action_gain": 1.0934567010292366,
+    "disturbance_scale": 0.9,
+    "native_steps_per_transition": 16,
+    "oracle_r2_target": 0.5,
+    "oracle_r2_tolerance": 0.08,
+    "factual_copy_r2_max": 0.6,
+    "coordinate_groups": {
+      "cup_position": [
+        0,
+        1
+      ],
+      "ball_position": [
+        2,
+        3
+      ]
+    },
+    "primary_group": "cup_position"
+  },
+  "sampling_rng_version": "independent_native_audit_v1",
+  "policy_uniform_probability": 0.25,
+  "policy_exploration": 0.03,
+  "factual_action_policy": "uniform",
+  "mechanism": "joint_damping",
+  "behavior_checkpoint": {
+    "hub": "qgallouedec/ddpg-BallInCupDMC-v0",
+    "revision": "d4cab4261c136c41c5c2cef25d31a2714d034b17",
+    "file": "ddpg-BallInCupDMC-v0.zip",
+    "sha256": "88ee4735fdeb0ed3093fffc0242cf0af3487bdcef2dfe2137f672bfe1ccef7dc"
+  }
+}

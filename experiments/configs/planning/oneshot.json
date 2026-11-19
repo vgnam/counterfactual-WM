@@ -1,0 +1,76 @@
+{
+  "name": "oneshot_v1",
+  "seed_base": 3110000000,
+  "event_law": "Native reset; two behavior-policy prefix transitions; one event transition. All three drivers IID N(0,1) (benchmark law, innovation share 1). Factual and goal commands independently uniform over the command support.",
+  "goal": "Scored coordinates reached by the goal command in the event (so one admissible command reaches it exactly).",
+  "arms": [
+    "trained_predictor",
+    "counterfactual"
+  ],
+  "privileged_arms": {
+    "oracle_no_outcome": "argmin_a E_g ||s'(s,a,g)-goal||^2_sigma over the disturbance law (Gauss-Hermite), true simulator and state, no outcome",
+    "oracle_true_disturbance": "argmin_a ||s'(s,a,g_event)-goal||^2_sigma with the realized driver (ceiling)"
+  },
+  "cem_population": 256,
+  "cem_elites": 32,
+  "cem_iterations": 4,
+  "privileged_search": {
+    "default": {
+      "population": 256,
+      "elites": 32,
+      "iterations": 4
+    },
+    "passwater": {
+      "population": 16,
+      "elites": 4,
+      "iterations": 4
+    }
+  },
+  "quadrature_nodes": 6,
+  "privileged_episodes": {
+    "default": 300,
+    "passwater": 100
+  },
+  "success_tolerance": 0.2,
+  "success": "Standardized RMS distance of the true scored coordinates to the goal, after executing the chosen command in the same event, below 0.2; curves over the tolerance also reported.",
+  "predictor_seeds": [
+    0,
+    1,
+    2
+  ],
+  "episodes_per_predictor_seed": 100,
+  "conditions": [],
+  "retry_conditions": [],
+  "cells": {
+    "hand": {
+      "fit": "hand",
+      "tasks": [
+        "oneshot"
+      ]
+    },
+    "cup": {
+      "fit": "cup",
+      "tasks": [
+        "oneshot"
+      ]
+    },
+    "fetch": {
+      "fit": "fetch",
+      "tasks": [
+        "oneshot"
+      ]
+    },
+    "bluerov": {
+      "fit": "bluerov32k",
+      "tasks": [
+        "oneshot"
+      ]
+    },
+    "passwater": {
+      "fit": "passwater",
+      "tasks": [
+        "oneshot"
+      ]
+    }
+  }
+}
