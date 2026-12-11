@@ -2,13 +2,15 @@
 network. The actuator disturbance of the two wrist joints goes from an offset (--gain 0) to a gain fault (--gain 1).
 
     python experiments/arc/gain_dial.py simulate --gain 1    # arc/gain_dial/g100/{factual,population,corpus}.npz
+    python experiments/arc/gain_dial.py render --gain 1      # g100/<set>_{frames,outcomes}.npy (for compare.py)
     python experiments/arc/gain_dial.py fit --gain 1         # g100/history/: the history predictors (optional)
     python experiments/arc/gain_dial.py score                # arc/gain_dial/scores.json, and a table
 
 Episodes hold one disturbance eps: PREFIX transitions with uniform actions, then the scored transition. ``factual``
 has the episodes that fit the model; ``population`` has, per parent, the outcome of 4 actions under the episode's eps
 (draw 0) and under fresh draws of eps, the prefix being replayed for every branch; ``corpus`` is a larger factual
-set for the history predictor alone.
+set for the history predictor and the world models of compare.py; ``fresh`` is a factual set of the same size in
+which every transition has its own eps, as in the paper: the state of its episodes carries no disturbance to learn.
 
 The declared program is first-order tracking of each wrist joint's position target, with a gain and an offset
 latent on each command. Its constants are fitted on the factual transitions; its prior and noise are either the
@@ -41,28 +43,33 @@ LATENTS = tuple(arc.Latent(f"{kind}_{i}", coupling, std) for i in WRIST for kind
     ("gain", "multiplicative_gain", 1.), ("offset", "additive_force", .5)))
 
 
-def simulate(spec, parents, draws, actions):
+def simulate(spec, parents, draws, actions, fresh=False):
     """States (N, PREFIX + 1, D) of the prefix, commands (N, PREFIX + actions, A) and outcomes (N, draws, actions,
-    D) of the scored transition under each draw of eps (N, draws); draw 0 is the disturbance of the prefix."""
+    D) of the scored transition under each draw of eps (N, draws); draw 0 is the disturbance of the prefix, unless
+    ``fresh`` gives every prefix transition its own (``prefix_epsilon`` (N, PREFIX) holds what the prefix had)."""
     from cwm.sims import make
     env = make(spec)
     try:
         width = len(env.reset(spec["seed"]))
         states, truth = np.empty((parents, PREFIX + 1, width)), np.empty((parents, draws, actions, width))
         commands, eps = np.empty((parents, PREFIX + actions, env.action_dim)), np.empty((parents, draws))
+        before = np.empty((parents, PREFIX))
         for i in range(parents):
             rng = np.random.default_rng(np.random.SeedSequence([spec["seed"], i]))
             eps[i] = env.epsilon(rng.standard_normal(draws))
             commands[i] = env.fix_actions(rng.uniform(-env.action_limit, env.action_limit, commands[i].shape))
+            before[i] = env.epsilon(np.random.default_rng(np.random.SeedSequence([spec["seed"], i, 1]))
+                                    .standard_normal(PREFIX)) if fresh else eps[i, 0]
             for e in range(draws):
                 for j in range(actions):
-                    replay = [env.reset(spec["seed"] + i)] + [env.step(c, eps[i, 0]) for c in commands[i, :PREFIX]]
+                    replay = [env.reset(spec["seed"] + i)] + [env.step(c, x)
+                                                              for c, x in zip(commands[i, :PREFIX], before[i])]
                     truth[i, e, j] = env.query(commands[i, PREFIX + j], eps[i, e])
             states[i] = replay
             if (i + 1) % 32 == 0:
                 print("parents", i + 1, "/", parents, flush=True)
         model = env.env.model
-        return dict(states=states, actions=commands, epsilon=eps, truth=truth,
+        return dict(states=states, actions=commands, epsilon=eps, prefix_epsilon=before, truth=truth,
                     control_range=model.actuator_ctrlrange[WRIST], command_gain=env.action_gain,
                     parent_bootstrap_weights=np.random.default_rng(spec["seed"] + 317).multinomial(
                         parents, np.full(parents, 1 / parents), size=512))
@@ -74,11 +81,53 @@ def run(gain, episodes, parents, draws, corpus):
     spec = dict(registry.simulator("dial_hand_affine100", "screen"), mechanism="actuator_affine", gain_fraction=gain)
     out = OUT / f"g{round(100 * gain):03d}"
     parts = dict(factual=(3101000000, episodes, 1, 1), population=(3102000000, parents, draws, 4),
-                 corpus=(3103000000, corpus, 1, 1))
+                 corpus=(3103000000, corpus, 1, 1), fresh=(3104000000, corpus, 1, 1))
     for name, (seed, *size) in parts.items():
         if not (out / f"{name}.npz").exists():
-            io.savez(out / f"{name}.npz", **simulate(dict(spec, seed=seed), *size))
+            io.savez(out / f"{name}.npz", **simulate(dict(spec, seed=seed), *size, fresh=name == "fresh"))
             print("done", out / f"{name}.npz", flush=True)
+
+
+def render(gain, names=("factual", "population", "corpus", "fresh")):
+    """Frames of the simulated sets, for the world models that read pixels (experiments/arc/compare.py): each parent
+    is replayed, checked against its recorded states and rendered into ``<set>_frames.npy`` (N, PREFIX + 1, 224,
+    224, 3), the prefix, and ``<set>_outcomes.npy`` (N, draws, 224, 224, 3), the outcome of the first action under
+    each draw. A file is finished when ``<set>_frames.json`` exists."""
+    from cwm.sims import make
+    spec = dict(registry.simulator("dial_hand_affine100", "screen"), mechanism="actuator_affine", gain_fraction=gain)
+    root = OUT / f"g{round(100 * gain):03d}"
+    for name in names:
+        if (root / f"{name}_frames.json").exists():
+            continue
+        data = dict(np.load(root / f"{name}.npz"))
+        seed = dict(factual=3101000000, population=3102000000, corpus=3103000000, fresh=3104000000)[name]
+        (parents, draws), env = data["epsilon"].shape, make(dict(spec, seed=seed))
+        before = data.get("prefix_epsilon", data["epsilon"][:, :1].repeat(PREFIX, 1))
+        try:
+            shape = env.render().shape
+            prefix = np.lib.format.open_memmap(root / f"{name}_frames.npy", "w+", np.uint8,
+                                               (parents, PREFIX + 1, *shape))
+            outcome = np.lib.format.open_memmap(root / f"{name}_outcomes.npy", "w+", np.uint8,
+                                                (parents, draws, *shape))
+            for i in range(parents):
+                for e in range(draws):
+                    state = env.reset(seed + i)
+                    for t in range(PREFIX + 1):
+                        if e == 0:
+                            np.testing.assert_allclose(state, data["states"][i, t], atol=1e-6, rtol=0)
+                            prefix[i, t] = env.render()
+                        if t < PREFIX:
+                            state = env.step(data["actions"][i, t], before[i, t])
+                    state = env.query(data["actions"][i, PREFIX], data["epsilon"][i, e])
+                    np.testing.assert_allclose(state, data["truth"][i, e, 0], atol=1e-6, rtol=0)
+                    outcome[i, e] = env.render()
+                if (i + 1) % 64 == 0:
+                    print(name, "rendered", i + 1, "/", parents, flush=True)
+            prefix.flush(), outcome.flush()
+        finally:
+            env.close()
+        io.write_json(dict(parents=parents, draws=draws, shape=list(shape)), root / f"{name}_frames.json")
+        print("done", root / f"{name}_frames.npy", flush=True)
 
 
 def episodes(data):
@@ -227,7 +276,7 @@ def score():
 
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("stage", choices=["simulate", "fit", "score"])
+    p.add_argument("stage", choices=["simulate", "render", "fit", "score"])
     p.add_argument("--gain", type=float, default=1., help="gain fraction of the dial: 0 offset, 1 gain fault")
     p.add_argument("--episodes", type=int, default=768)
     p.add_argument("--parents", type=int, default=128)
@@ -239,6 +288,8 @@ if __name__ == "__main__":
     a = p.parse_args()
     if a.stage == "simulate":
         run(a.gain, a.episodes, a.parents, a.draws, a.corpus)
+    elif a.stage == "render":
+        render(a.gain)
     elif a.stage == "fit":
         fit_history(OUT / f"g{round(100 * a.gain):03d}", a.device, a.steps, a.sets)
     else:
