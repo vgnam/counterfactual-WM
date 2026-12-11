@@ -135,7 +135,7 @@ def call(text, out, model, effort):
 class Candidate:
     """A program in the format of PROMPT: checked (no import, no private or file access), then run with numpy."""
 
-    def __init__(self, source, ds, da, known=()):
+    def __init__(self, source, ds, da, known=(), d=None):
         tree = ast.parse(source)
         numpy = lambda n: isinstance(n, ast.Import) and [(x.name, x.asname) for x in n.names] == [("numpy", "np")]
         self.imports_numpy = any(numpy(n) for n in tree.body)       # against the prompt, harmless: np is given
@@ -158,7 +158,7 @@ class Candidate:
         s, a = rng.normal(size=(3, 5, ds)), rng.normal(size=(3, 5, da))
         eps = rng.normal(size=(3, 1, len(self.latents)))
         try:
-            together = np.broadcast_to(self.program(s, a, eps, p), s.shape)
+            together = np.broadcast_to(self.program(s, a, eps, p), (3, 5, ds if d is None else d))
             self.broadcasts = np.allclose(together, [self.program(s[e], a[e], eps[e, 0], p) for e in range(3)])
         except Exception:
             self.broadcasts = False
@@ -175,13 +175,13 @@ class Candidate:
             [self.program(s[e], a[e], eps[e, 0], p) for e in range(len(s))])
 
 
-def fit(candidate, s, a, rounds=20):
-    """The constants of a candidate on episodes ``s`` (E, T + 1, 2), ``a`` (E, T, 2), and its declared and
-    calibrated models. Least squares given every episode's latents (zero at first) alternates with the calibration
-    of the prior and the abduction of the latents, which are centred: a mean latent belongs to the constants."""
+def fit(candidate, before, a, after, rounds=20):
+    """The constants of a candidate on episodes ``before`` (E, T, ds), ``a`` (E, T, da), ``after`` (E, T, d), and
+    its declared and calibrated models. Least squares given every episode's latents (zero at first) alternates with
+    the calibration of the prior and the abduction of the latents, which are centred: a mean latent belongs to the
+    constants."""
     from scipy.optimize import least_squares
-    before, after = s[:, :-1], s[:, 1:]
-    theta, eps = candidate.initial, np.zeros((len(s), 1, len(candidate.latents)))
+    theta, eps = candidate.initial, np.zeros((len(a), 1, len(candidate.latents)))
     for i in range(rounds):
         last = theta
         if len(theta):
@@ -190,7 +190,7 @@ def fit(candidate, s, a, rounds=20):
         if not candidate.latents or (i and settled):
             break
         model = arc.calibrate(arc.Model(candidate.g(theta), candidate.latents), before, a, after)
-        eps = np.array([arc.abduce(model, before[e], a[e], after[e])[0] for e in range(len(s))])
+        eps = np.array([arc.abduce(model, before[e], a[e], after[e])[0] for e in range(len(a))])
         eps = (eps - eps.mean(0))[:, None]
     g = candidate.g(theta)
     nominal = np.square(after - g(before, a, np.zeros(len(candidate.latents)))).mean((0, 1))
@@ -214,7 +214,7 @@ def evaluate(name, source, factual, population):
         s, a = gain_dial.episodes(factual)
         candidate = Candidate(source, s.shape[-1], a.shape[-1], constants(factual) if name == "hand" else ())
         with np.errstate(all="ignore"):
-            declared, calibrated, fitted = fit(candidate, s[:FIT], a[:FIT])
+            declared, calibrated, fitted = fit(candidate, s[:FIT, :-1], a[:FIT], s[:FIT, 1:])
             record.update(latents=[[x.name, x.std] for x in candidate.latents], fitted=fitted,
                           broadcasts=bool(candidate.broadcasts), imports_numpy=candidate.imports_numpy,
                           held_mse=held_error(calibrated, s[FIT:], a[FIT:]))
