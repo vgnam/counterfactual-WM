@@ -8,6 +8,9 @@
     python experiments/arc/horizon.py repair                                     # .../repair_prompt.txt
     python experiments/arc/horizon.py generate --round repair                    # .../repair_<k>.py, then programs
 
+The programs of another language model go to a folder of their own, with the same prompts: ``--writer llm_sol
+--model gpt-6.2-sol`` on these stages (arc/horizon/llm_sol_scores.json).
+
 An episode is two windows of H transitions under one fault: the context, then the segment that is queried. A
 counterfactual asks how the segment would have gone under another sequence of H actions. ``factual`` holds episodes
 and ``population`` holds, per parent, the segment under 4 action sequences and under several draws of the fault
@@ -461,14 +464,14 @@ def report(program, factual, scored):
 
 def repair_prompt(job):
     """REPAIR for the program of a cell and arm that its first scores select (the smallest held-out error)."""
-    root, arm, name = job
-    factual, _, scored = shown(root, arm)
-    source = (root / "llm" / arm / f"{name}.py").read_text(encoding="utf-8")
+    folder, name = job                                      # <cell>/<writer>/<arm>
+    factual, _, scored = shown(folder.parent.parent, folder.name)
+    source = (folder / f"{name}.py").read_text(encoding="utf-8")
     program = Written(source, factual["states"].shape[-1], factual["context"].shape[-1])
-    text = REPAIR.format(prompt=(root / "llm" / arm / "prompt.txt").read_text(encoding="utf-8"), source=source.strip(),
+    text = REPAIR.format(prompt=(folder / "prompt.txt").read_text(encoding="utf-8"), source=source.strip(),
                          report=report(program, factual, scored))
-    (root / "llm" / arm / "repair_prompt.txt").write_text(text, encoding="utf-8")
-    print("wrote", root / "llm" / arm / "repair_prompt.txt", "for", name, flush=True)
+    (folder / "repair_prompt.txt").write_text(text, encoding="utf-8")
+    print("wrote", folder / "repair_prompt.txt", "for", name, flush=True)
 
 
 def selected(programs, task, cell, arm, prefix=("candidate",)):
@@ -528,6 +531,7 @@ if __name__ == "__main__":
     p.add_argument("--cell", default="g*", help="the cells of each task, as a pattern")
     p.add_argument("--arm", nargs="+", choices=ARMS, default=list(ARMS))
     p.add_argument("--model", default="gpt-6-luna")
+    p.add_argument("--writer", default="llm", help="the folder of a cell for the programs of this language model")
     p.add_argument("--effort", default="high")
     p.add_argument("-k", type=int, default=4, help="programs per cell and arm, one call each")
     p.add_argument("--round", choices=["candidate", "repair"], default="candidate", help="what generate writes")
@@ -535,7 +539,8 @@ if __name__ == "__main__":
     args = p.parse_args()
     roots = [root for task in args.task for root in sorted((OUT / task).glob(args.cell))]
     files = lambda: [(root, arm, f) for root in roots for arm in args.arm
-                     for f in sorted((root / "llm" / arm).glob("*_[0-9]*.py"))]
+                     for f in sorted((root / args.writer / arm).glob("*_[0-9]*.py"))]
+    kept = OUT / f"{args.writer}_scores.json"
     if args.stage == "simulate":
         for task in args.task:
             for gain in args.gain:
@@ -548,13 +553,13 @@ if __name__ == "__main__":
     elif args.stage == "prompt":
         for root in roots:
             for arm in args.arm:
-                out = root / "llm" / arm / "prompt.txt"
+                out = root / args.writer / arm / "prompt.txt"
                 out.parent.mkdir(parents=True, exist_ok=True)
                 out.write_text(prompt(root, arm), encoding="utf-8")
                 print("wrote", out, flush=True)
     elif args.stage == "generate":
         text = "prompt.txt" if args.round == "candidate" else "repair_prompt.txt"
-        jobs = [(root / "llm" / arm / text, root / "llm" / arm / f"{args.round}_{k}")
+        jobs = [(root / args.writer / arm / text, root / args.writer / arm / f"{args.round}_{k}")
                 for root in roots for arm in args.arm for k in range(args.k)]
         jobs = [(text, out) for text, out in jobs if text.exists() and not out.with_suffix(".py").exists()]
         with concurrent.futures.ThreadPoolExecutor(args.workers) as pool:
@@ -563,13 +568,12 @@ if __name__ == "__main__":
             for future in concurrent.futures.as_completed(futures):
                 print(futures[future], future.result(), flush=True)
     elif args.stage == "repair":
-        programs = io.read_json(OUT / "llm_scores.json")
+        programs = io.read_json(kept)
         jobs = [(root, arm, selected(programs, root.parent.name, root.name, arm)) for root in roots for arm in args.arm]
         with concurrent.futures.ProcessPoolExecutor(args.workers) as pool:
-            list(pool.map(repair_prompt, [(root, arm, r["name"]) for root, arm, r in jobs if r]))
+            list(pool.map(repair_prompt, [(root / args.writer / arm, r["name"]) for root, arm, r in jobs if r]))
     elif args.stage == "programs":
         with concurrent.futures.ProcessPoolExecutor(args.workers) as pool:
-            io.write_json(list(pool.map(program_scores, files())), OUT / "llm_scores.json")
+            io.write_json(list(pool.map(program_scores, files())), kept)
     if args.stage in ("score", "programs", "table"):
-        summary(io.read_json(OUT / "scores.json"), io.read_json(OUT / "llm_scores.json")
-                if (OUT / "llm_scores.json").exists() else [])
+        summary(io.read_json(OUT / "scores.json"), io.read_json(kept) if kept.exists() else [])

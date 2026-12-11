@@ -21,6 +21,7 @@ import argparse
 import ast
 import concurrent.futures
 import json
+import os
 import re
 import subprocess
 import tempfile
@@ -34,6 +35,7 @@ from gain_dial import OUT, PREFIX, WRIST
 
 FIT, SHOWN, MOST = 614, 16, 6           # fitting episodes; episodes in the prompt; latents a candidate may declare
 SYSTEM = "You are a helpful assistant. Answer the user's message directly."
+BINARY = os.environ.get("CODEX_BINARY", "codex")       # a model may need a newer codex than the one on the PATH
 CODEX = ["--ignore-user-config", "--ignore-rules", "--ephemeral", "--skip-git-repo-check", "-s", "read-only",
          "-c", 'web_search="disabled"', "-c", "include_permissions_instructions=false",
          "-c", "include_environment_context=false", "-c", "include_apps_instructions=false",
@@ -41,6 +43,7 @@ CODEX = ["--ignore-user-config", "--ignore-rules", "--ephemeral", "--skip-git-re
 TOOLS = ["shell_tool", "unified_exec", "apps", "plugins", "multi_agent", "browser_use", "browser_use_external",
          "computer_use", "image_generation", "view_image", "skill_search", "sleep_tool", "tool_suggest", "hooks",
          "goals", "personality", "remote_plugin", "in_app_browser", "workspace_dependencies"]
+TOOLS += os.environ.get("CODEX_DISABLE", "").split()    # features of a newer codex that give the model a tool
 BUILTINS = dict(abs=abs, bool=bool, dict=dict, enumerate=enumerate, float=float, int=int, len=len, list=list,
                 max=max, min=min, range=range, sum=sum, tuple=tuple, zip=zip)
 FORBIDDEN = {"open", "exec", "eval", "compile", "globals", "locals", "getattr", "setattr", "input", "breakpoint",
@@ -106,7 +109,9 @@ def prompt(s, a):
 
 
 def call(text, out, model, effort):
-    """One completion through codex, written to ``out``.txt (reply), .py (its program) and .json (usage)."""
+    """One completion through codex, written to ``out``.txt (reply), .py (its program) and .json (usage). A codex
+    that keeps a code tool on for its model is run with the tool's host disabled (CODEX_DISABLE=code_mode_host): the
+    tool then fails closed, nothing is executed, and the calls the model still made are counted."""
     with tempfile.TemporaryDirectory() as empty:
         system = Path(empty) / "system.txt"
         system.write_text(SYSTEM)
@@ -116,11 +121,12 @@ def call(text, out, model, effort):
             flags += ["--disable", tool]
         work = Path(empty) / "work"
         work.mkdir()
-        run = subprocess.run(["codex", "exec", *flags, "--json", "-"], input=text, capture_output=True, cwd=work,
+        run = subprocess.run([BINARY, "exec", *flags, "--json", "-"], input=text, capture_output=True, cwd=work,
                              text=True, encoding="utf-8")
     events = [json.loads(line) for line in run.stdout.splitlines() if line.startswith("{")]
     items = [e["item"] for e in events if e["type"] == "item.completed"]
-    kinds = sorted({i["type"] for i in items})
+    closed = [i for i in items if i["type"] == "error" and "code-mode host is disabled" in i.get("message", "")]
+    kinds = sorted({i["type"] for i in items if i not in closed})
     replies = [i["text"] for i in items if i["type"] == "agent_message"]
     if set(kinds) - {"agent_message", "reasoning"} or len(replies) != 1:
         raise RuntimeError(f"{out.name}: not a plain completion: {kinds} {run.stdout[-500:]} {run.stderr[-500:]}")
@@ -128,7 +134,9 @@ def call(text, out, model, effort):
     out.with_suffix(".txt").write_text(replies[0], encoding="utf-8")
     blocks = re.findall(r"```(?:python)?\n(.*?)```", replies[0], re.S)
     out.with_suffix(".py").write_text(blocks[-1] if blocks else replies[0], encoding="utf-8")
-    io.write_json(dict(model=model, reasoning_effort=effort, items=kinds, usage=usage), out.with_suffix(".json"))
+    refused = run.stderr.count("error=code-mode host is disabled")
+    io.write_json(dict(model=model, reasoning_effort=effort, items=kinds, usage=usage, refused_tool_calls=refused),
+                  out.with_suffix(".json"))
     return usage
 
 
