@@ -133,16 +133,18 @@ def call(text, out, model, effort):
 
 
 class Candidate:
-    """A program in the format of PROMPT: checked (no import, no private or file access), then run with numpy."""
+    """A program in the format of PROMPT: checked (no import, no private or file access), then run with numpy.
+    ``entry`` is the name of its function and ``d`` the width of what it returns (the state's, by default)."""
 
-    def __init__(self, source, ds, da, known=(), d=None):
+    def __init__(self, source, ds, da, known=(), d=None, entry="g"):
         tree = ast.parse(source)
         numpy = lambda n: isinstance(n, ast.Import) and [(x.name, x.asname) for x in n.names] == [("numpy", "np")]
         self.imports_numpy = any(numpy(n) for n in tree.body)       # against the prompt, harmless: np is given
         tree.body = [n for n in tree.body if not numpy(n)]
         for node in ast.walk(tree):
             name = getattr(node, "id", getattr(node, "attr", ""))
-            if isinstance(node, (ast.Import, ast.ImportFrom)) or name.startswith("_") or name in FORBIDDEN:
+            private = name.startswith("_") and name != "_"           # a bare _ is a loop variable
+            if isinstance(node, (ast.Import, ast.ImportFrom)) or private or name in FORBIDDEN:
                 raise ValueError(f"not allowed in a candidate: {ast.dump(node)[:80]}")
         space = dict(known, np=np, __builtins__=BUILTINS)
         exec(compile(tree, "candidate", "exec"), space)
@@ -152,14 +154,15 @@ class Candidate:
         self.latents = tuple(arc.Latent(str(n), "parameter", float(std)) for n, std in space["LATENTS"])
         self.shapes = {k: np.shape(v) for k, v in space["PARAMS"].items()}
         self.initial = np.concatenate([np.ravel(v).astype(float) for v in space["PARAMS"].values()] or [np.zeros(0)])
-        self.program, self.source = space["g"], source
+        self.program, self.source = space[entry], source
         # Does g broadcast latents with leading axes, as asked? If not, episodes are evaluated one at a time.
         rng, p = np.random.default_rng(0), self.params(self.initial)
         s, a = rng.normal(size=(3, 5, ds)), rng.normal(size=(3, 5, da))
         eps = rng.normal(size=(3, 1, len(self.latents)))
         try:
             together = np.broadcast_to(self.program(s, a, eps, p), (3, 5, ds if d is None else d))
-            self.broadcasts = np.allclose(together, [self.program(s[e], a[e], eps[e, 0], p) for e in range(3)])
+            self.broadcasts = np.allclose(together, [self.program(s[e], a[e], eps[e, 0], p) for e in range(3)],
+                                          equal_nan=True)
         except Exception:
             self.broadcasts = False
 

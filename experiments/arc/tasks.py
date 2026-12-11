@@ -44,10 +44,11 @@ TASKS = dict(
 )
 
 
-def spec(name, gain=1., seed=0):
+def spec(name, gain=1., seed=0, steps=None):
     task = dict(TASKS[name])
-    steps = task.pop("steps")
-    return dict(DESIGN, **task, name=name, gain_fraction=gain, seed=seed, native_steps_per_transition=steps)
+    native = task.pop("steps")
+    return dict(DESIGN, **task, name=name, gain_fraction=gain, seed=seed,
+                native_steps_per_transition=steps or native)
 
 
 class Offsets:
@@ -121,3 +122,121 @@ class Task(NativeSimulator):
             state = np.asarray(self.last_ob["observation"], dtype=np.float64).copy()
         self.names = [f"state[{i}]" for i in range(len(state))]
         return state
+
+
+TITLES = dict(
+    reacher="A planar arm of two links that moves in a horizontal plane (DeepMind Control Suite, domain reacher).",
+    cup="A cup that moves in a vertical plane, with a ball hanging from it on a string (DeepMind Control Suite, "
+        "domain ball_in_cup).",
+    finger="A planar finger of two links beside a body that turns freely on a hinge, which the finger can touch "
+           "(DeepMind Control Suite, domain finger).",
+    cheetah="A planar two-legged runner on flat ground, the half-cheetah (DeepMind Control Suite, domain cheetah).",
+    quadruped="A four-legged robot on flat ground, each leg with four hinge joints (DeepMind Control Suite, domain "
+              "quadruped).",
+    fetch_reach="The Fetch robot arm with a two-finger gripper, in free space (Gymnasium-Robotics, FetchReach).",
+    fetch_push="The Fetch robot arm with a two-finger gripper, and a block on a table (Gymnasium-Robotics, "
+               "FetchPush). Before an episode starts, a scripted motion brings the closed gripper beside the block, "
+               "at the height of the block.",
+    fetch_pick="The Fetch robot arm with a two-finger gripper, and a block on a table (Gymnasium-Robotics, "
+               "FetchPickAndPlace). Before an episode starts, a scripted motion grasps the block and lifts it by "
+               "8 cm.",
+    hand_reach="The Shadow Dexterous Hand, 24 joints driven by 20 actuators, in free space (Gymnasium-Robotics, "
+               "HandReach).",
+    hand_block="The Shadow Dexterous Hand, 24 joints driven by 20 actuators, holding a block on its palm "
+               "(Gymnasium-Robotics, HandManipulateBlock).",
+)
+XYZ = ("x", "y", "z")
+FETCH = ([f"gripper position {c} (m)" for c in XYZ],
+         [f"{side} finger opening (m)" for side in ("right", "left")],
+         [f"gripper velocity {c} (m per control step)" for c in XYZ],
+         [f"{side} finger velocity (m per control step)" for side in ("right", "left")],
+         [f"block position {c} (m)" for c in XYZ],
+         [f"block position {c} relative to the gripper (m)" for c in XYZ],
+         [f"block rotation, Euler angle {c} (rad)" for c in XYZ],
+         [f"block velocity {c} relative to the gripper (m per control step)" for c in XYZ],
+         [f"block angular velocity {c} (rad per control step)" for c in XYZ])
+
+
+def describe(name, steps=None):
+    """What the environment's documentation and model say about a task: the meaning and unit of every state and
+    action coordinate, how an action becomes an actuator control, and the timing. Nothing about the fault."""
+    import mujoco
+    sim = Task(spec(name, steps=steps))
+    try:
+        model = sim.env.physics.model.ptr if sim.family == "dmc" else sim.env.model
+        named = lambda kind, i: mujoco.mj_id2name(model, kind, i).replace("robot0:", "")
+        joint = lambda i: named(mujoco.mjtObj.mjOBJ_JOINT, i)
+        if sim.family == "dmc":
+            position, velocity, control = [], [], sim.env.control_timestep()
+            for j in range(model.njnt):
+                if model.jnt_type[j] == mujoco.mjtJoint.mjJNT_FREE:
+                    position += [f"torso position {c} (m)" for c in XYZ] + [
+                        f"torso orientation, quaternion {c}" for c in "wxyz"]
+                    velocity += [f"torso velocity {c} (m/s)" for c in XYZ] + [
+                        f"torso angular velocity {c}, in the torso frame (rad/s)" for c in XYZ]
+                elif model.jnt_type[j] == mujoco.mjtJoint.mjJNT_HINGE:
+                    position.append(f"angle of the joint {joint(j)} (rad)")
+                    velocity.append(f"angular velocity of the joint {joint(j)} (rad/s)")
+                else:
+                    position.append(f"position along the sliding joint {joint(j)} (m)")
+                    velocity.append(f"velocity along the sliding joint {joint(j)} (m/s)")
+            state, actions = position + velocity, []
+            for i in range(model.nu):
+                low, high = model.actuator_ctrlrange[i]
+                on_joint = model.actuator_trntype[i] == mujoco.mjtTrn.mjTRN_JOINT
+                if on_joint:
+                    target = f"the joint {joint(model.actuator_trnid[i, 0])}"
+                else:           # a fixed tendon: a weighted sum of joint angles
+                    tendon = model.actuator_trnid[i, 0]
+                    wraps = range(model.tendon_adr[tendon], model.tendon_adr[tendon] + model.tendon_num[tendon])
+                    target = "the length " + " ".join(
+                        f"{model.wrap_prm[w]:+g} x angle of {joint(model.wrap_objid[w])}" for w in wraps)
+                if model.actuator_biasprm[i, 1]:
+                    actions.append(f"position servo on {target}: the control is its target, in [{low:g}, {high:g}]")
+                else:
+                    slide = on_joint and model.jnt_type[model.actuator_trnid[i, 0]] == mujoco.mjtJoint.mjJNT_SLIDE
+                    actions.append(f"motor on {target}: {'force' if slide else 'torque'} = "
+                                   f"{model.actuator_gear[i, 0]:g} x control, control in [{low:g}, {high:g}]")
+        else:
+            control = model.opt.timestep * sim.env.n_substeps
+            if sim.family == "fetch":
+                gripper, fingers, velocity, finger_velocity, *block = FETCH
+                state = gripper + (block[0] + block[1] + fingers + block[2] + block[3] + block[4] + velocity
+                                   + finger_velocity if sim.env.has_object else fingers + velocity + finger_velocity)
+                actions = [f"motion of the gripper along {c}: in every control step its target is set 0.05 m x "
+                           "control away from its present position, control in [-1, 1]" for c in XYZ] + [
+                    "fingers: a positive control opens them, a negative one closes them, control in [-1, 1]"]
+            else:
+                joints = [joint(j) for j in range(24)]
+                state = [f"angle of the joint {j} (rad)" for j in joints] + [
+                    f"angular velocity of the joint {j} (rad/s)" for j in joints]
+                if name == "hand_reach":
+                    state += [f"position {c} of the tip of the {finger} (m)" for finger in (
+                        "first finger", "middle finger", "ring finger", "little finger", "thumb") for c in XYZ]
+                else:
+                    state += [f"block velocity {c} (m/s)" for c in XYZ] + [
+                        f"block angular velocity {c} (rad/s)" for c in XYZ] + [
+                        f"block position {c} (m)" for c in XYZ] + [f"block orientation, quaternion {c}" for c in "wxyz"]
+                actions = []
+                for i in range(model.nu):
+                    driven, (low, high) = joint(model.actuator_trnid[i, 0]), model.actuator_ctrlrange[i]
+                    pair = driven[2:] == "J1" and driven[:2] in ("FF", "MF", "RF", "LF")
+                    what = f"the sum of the angles of {driven} and {driven[:-1]}0" if pair else f"the angle of {driven}"
+                    actions.append(f"position servo on {what}: the control is its target, in "
+                                   f"[{low:.3f}, {high:.3f}] rad")
+        fixed = {int(i): v for i, v in sim.spec.get("fixed_actions", {}).items()}
+        gain = sim.action_gain
+        if sim.spec.get("relative_control"):
+            mapping = (f"The control of actuator i is set again in every control step, to the present value of what "
+                       f"it drives plus {gain:.3f} a[i] times half the width of its range, clipped to the range.")
+        else:
+            mapping = (f"The control of actuator i is the middle of its range plus {gain:.3f} a[i] times half the "
+                       f"width of the range.")
+        notes = [f"Every action coordinate lies in [{-sim.action_limit:g}, {sim.action_limit:g}]. " + mapping]
+        notes += [f"a[{i}] is always {v:.4g}." for i, v in fixed.items()]
+        notes.append(f"A control step of the environment lasts {control:g} s. One transition holds the action for "
+                     f"{sim.steps} control steps, {sim.steps * control:g} s.")
+        assert len(state) == len(sim.state()) and len(actions) == sim.action_dim
+        return dict(title=TITLES[name], state=state, actions=actions, notes=notes)
+    finally:
+        sim.close()
