@@ -11,7 +11,8 @@
 An episode is two windows of H transitions under one fault: the context, then the segment that is queried. A
 counterfactual asks how the segment would have gone under another sequence of H actions. ``factual`` holds episodes
 and ``population`` holds, per parent, the segment under 4 action sequences and under several draws of the fault
-(draw 0 is the fault of the context).
+(draw 0 is the fault of the context); ``corpus`` is a larger factual set for the learned world models of
+horizon_worlds.py.
 
 A program is a step function, the state after one transition, with latents that are fixed in an episode. Its
 constants are fitted on single transitions of the first FIT factual episodes, alternated with the abduction of
@@ -44,7 +45,7 @@ from cwm import arc, io, metrics, registry
 
 H = 8                                     # transitions in a window
 OUT = registry.OUT / "arc" / "horizon"
-SEEDS = dict(factual=3201000000, population=3202000000)
+SEEDS = dict(factual=3201000000, population=3202000000, corpus=3203000000)
 STEPS = dict(cup=8, fetch_reach=2, fetch_push=2, fetch_pick=2, hand_block=2)   # control steps in a transition
 HORIZONS = (1, 2, 4, 8)
 FIT, SHOWN, MOST = 614, 8, 6              # fitting episodes; episodes in a prompt; latents a program may declare
@@ -140,7 +141,8 @@ def simulate(spec, parents, draws, actions):
 def run(task, gain, name, sizes, folder=None):
     out = OUT / task / (folder or f"g{round(100 * gain):03d}") / f"{name}.npz"
     if not out.exists():
-        size = dict(factual=(sizes["episodes"], 1, 1), population=(sizes["parents"], sizes["draws"], 4))[name]
+        size = dict(factual=(sizes["episodes"], 1, 1), population=(sizes["parents"], sizes["draws"], 4),
+                    corpus=(sizes["corpus"], 1, 1))[name]
         io.savez(out, **simulate(tasks.spec(task, gain, SEEDS[name], STEPS.get(task)), *size))
         print("done", out, flush=True)
 
@@ -516,7 +518,8 @@ if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("stage", choices=["simulate", "score", "prompt", "generate", "programs", "repair", "table"])
     p.add_argument("--task", nargs="+", choices=sorted(tasks.TASKS), default=sorted(tasks.TASKS))
-    p.add_argument("--set", nargs="+", choices=sorted(SEEDS), default=sorted(SEEDS))
+    p.add_argument("--set", nargs="+", choices=sorted(SEEDS), default=["factual", "population"])
+    p.add_argument("--corpus", type=int, default=4096, help="episodes of the set the learned world models fit")
     p.add_argument("--gain", type=float, nargs="+", default=[1.], help="gain fractions to simulate")
     p.add_argument("--episodes", type=int, default=768)
     p.add_argument("--parents", type=int, default=256)

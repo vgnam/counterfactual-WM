@@ -133,19 +133,21 @@ class Lagrangian(torch.nn.Module):
 
 
 class Dynamics(torch.nn.Module):
-    """PICR on windows of ``history`` observations q (B, history, n) with the commands u (B, history - 1, n)
-    between them, of which the last ``given`` (B,) are known."""
+    """PICR on windows of ``history`` observations q (B, history, n) with the commands u (B, history - 1, m)
+    between them, of which the last ``given`` (B,) are known; m = ``actions`` commands drive the n coordinates
+    (one each unless given)."""
 
-    def __init__(self, history, latent, encoder, hidden, actuator, depth, substeps, dof=len(WRIST)):
+    def __init__(self, history, latent, encoder, hidden, actuator, depth, substeps, dof=len(WRIST), actions=None):
         super().__init__()
-        self.history, self.substeps, self.frame = history, substeps, 3 * dof + 1
+        actions = actions or dof
+        self.history, self.substeps, self.frame = history, substeps, 2 * dof + actions + 1
         widths = [max(history - 1, 1) * self.frame, encoder, encoder]
         self.encoder = torch.nn.Sequential(*(m for a, b in zip(widths, widths[1:])
                                              for m in (torch.nn.Linear(a, b), torch.nn.SiLU())))
         self.mean, self.logvar = torch.nn.Linear(encoder, latent), torch.nn.Linear(encoder, latent)
         self.lagrangian = Lagrangian(dof, hidden, latent, depth)
-        self.actuator = Film(3 * dof, actuator, dof, latent, depth)
-        for name, size in (("center", 3 * dof), ("spread", 3 * dof), ("scale", dof)):
+        self.actuator = Film(2 * dof + actions, actuator, dof, latent, depth)
+        for name, size in (("center", 2 * dof + actions), ("spread", 2 * dof + actions), ("scale", dof)):
             self.register_buffer(name, torch.zeros(size) if name == "center" else torch.ones(size))
 
     def standardize(self, q, u):
