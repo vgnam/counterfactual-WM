@@ -5,6 +5,8 @@
     python experiments/arc/horizon.py prompt                                     # g*/llm/<arm>/prompt.txt
     python experiments/arc/horizon.py generate --arm described                   # .../candidate_<k>.py (codex)
     python experiments/arc/horizon.py programs                                   # arc/horizon/llm_scores.json
+    python experiments/arc/horizon.py repair                                     # .../repair_prompt.txt
+    python experiments/arc/horizon.py generate --round repair                    # .../repair_<k>.py, then programs
 
 An episode is two windows of H transitions under one fault: the context, then the segment that is queried. A
 counterfactual asks how the segment would have gone under another sequence of H actions. ``factual`` holds episodes
@@ -22,13 +24,17 @@ one-transition change. Three kinds of program:
     described    written by a language model from the description of the environment (tasks.describe)
     anonymous    written by a language model from numbers alone: coordinates shifted, rescaled and shuffled
 
-Neither prompt says anything about the fault, and both show the same 8 factual episodes. Arms, as counterfactual
+Neither prompt says anything about the fault, and both show the same 8 factual episodes. ``repair`` is the Correct
+step: the program that predicts held-out factual segments best gets its own record back (its fitted constants, its
+errors, and whether what it leaves out is constant in an episode or follows the actions of the episode, the
+question of cwm.arc.gate), computed on factual episodes only, and is written again. Arms, as counterfactual
 R^2 after 1, 2, 4 and 8 transitions and over the whole segment: ``copy``, ``ideal`` (residual transport with exact
 means over the draws), and per program ``cwm`` (residual transport with the program at zero latents), ``arc``
 (latents abduced from the executed segment) and, on draw 0, ``arc_context`` (from the context as well).
 """
 import argparse
 import concurrent.futures
+import time
 
 import numpy as np
 
@@ -44,6 +50,7 @@ HORIZONS = (1, 2, 4, 8)
 FIT, SHOWN, MOST = 614, 8, 6              # fitting episodes; episodes in a prompt; latents a program may declare
 ARMS = ("described", "anonymous")
 BOUND = 1e6                               # a rolled-out state is kept within it
+BUDGET = 300                              # seconds a written program gets for the fit of its constants, in all
 PROMPT = '''We need a world model of a controlled system, written as a Python program.
 
 The system. {system}
@@ -82,6 +89,19 @@ Data. {shown} episodes of {length} transitions each, as  {header}  (a row is a s
 it, the next row is the state that follows; the last row of an episode has no action).
 
 {table}
+'''
+REPAIR = '''{prompt}
+Your program. You answered with the program below. We fitted its constants and estimated eps in every episode, as
+described. All the figures that follow come from logged episodes like those above, none from the questions.
+
+```python
+{source}
+```
+
+{report}
+
+Write the program again, in the same format, so that it does better: use the record to find what the program
+leaves out, in particular what differs from one episode to the next. Reply with the code block and nothing else.
 '''
 ANONYMOUS = ("Its state s has {ds} coordinates and its action a has {da}. The coordinates of s have been shifted "
              "and rescaled, those of a rescaled, and their order is arbitrary. Nothing else is known about the system.")
@@ -188,18 +208,24 @@ class Written:
 
     def __init__(self, source, ds, da):
         self.candidate = llm.Candidate(source, ds, da, d=ds, entry="step")
-        self.latents, self.initial = self.candidate.latents, self.candidate.initial
+        self.latents, self.initial, self.spent = self.candidate.latents, self.candidate.initial, 0.
 
     def step(self, constants):
         """The program on arrays of one leading shape: its latents are repeated along the leading axes."""
         p, program = self.candidate.params(constants), self.candidate.program
         return lambda s, a, eps: program(s, a, np.array(np.broadcast_to(eps, s.shape[:-1] + eps.shape[-1:])), p)
 
+    def params(self, constants):
+        return self.candidate.params(constants)
+
     def solve(self, states, commands, eps, constants, unit):
         from scipy.optimize import least_squares
-        keep = unit > 0
+        keep, start = unit > 0, time.monotonic() - self.spent
 
         def residual(theta):
+            self.spent = time.monotonic() - start
+            if self.spent > BUDGET:
+                raise TimeoutError(f"the fit of {len(theta)} constants took more than {BUDGET} s")
             with np.errstate(all="ignore"):
                 r = self.step(theta)(states[:, :-1], commands, eps) - states[:, 1:]
             return np.nan_to_num(np.clip(r[..., keep] / unit[keep], -1e3, 1e3), nan=1e3).ravel()
@@ -377,10 +403,85 @@ def prompt(root, arm):
                          scored=", ".join(f"s[{i}]" for i in scored), header=f"{names('s', ds)} | {names('a', da)}")
 
 
+def numbers(values, form="{:.3g}"):
+    return " ".join(form.format(v) for v in np.ravel(values))
+
+
+def report(program, factual, scored):
+    """The record of a program on the factual set, for REPAIR: its fitted constants, the error of its rollouts on
+    held-out segments, and what its one-transition residuals on the scored coordinates depend on."""
+    states, commands = episodes(factual)
+    unit = spread(states[:FIT])[scored]
+    _, model, constants = fit(program, states, commands, scored, unit)
+    train, held = (split(states[k], commands[k], scored, unit) for k in (slice(FIT), slice(FIT, None)))
+    zero, name = np.zeros(len(program.latents)), lambda i: f"s[{scored[i]}]"
+    lines = ["Fitted constants: " + "; ".join(f"{k} = {numbers(v)}" for k, v in program.params(constants).items())]
+    eps = [abduce(model, s[:1], a[:1], y[:1]) for s, a, y in zip(*held)]
+    for label, latents in (("eps estimated from the first 8 transitions", eps), ("eps = 0", [zero] * len(eps))):
+        error = np.array([model.g(s[1], a[1], e) - y[1] for (s, a, y), e in zip(zip(*held), latents)])
+        rms = np.sqrt(np.square(error.reshape(len(error), H, -1)).mean(0))
+        lines += ["", f"Error of the program run over the last 8 transitions of episodes it was not fitted on, with "
+                      f"{label}: root mean square, in units of the spread of the coordinate's change in one "
+                      f"transition, after 1, 2, 4 and 8 transitions"] + [
+            f"    {name(i)}  " + numbers([rms[h - 1, i] for h in HORIZONS], "{:.2f}") for i in range(len(scored))]
+    eps = np.array([abduce(model, *(x[e] for x in train)) for e in range(FIT)])
+    with np.errstate(all="ignore"):
+        after = program.step(constants)(states[:FIT, :-1], commands[:FIT], eps[:, None])
+    r = np.nan_to_num(np.clip((states[:FIT, 1:, scored] - after[..., scored]) / unit, -1e3, 1e3), nan=1e3)
+    count, length = r.shape[:2]
+    total = r.reshape(-1, r.shape[-1]).var(0, ddof=1).clip(1e-12)
+    constant = 1 - np.square(r - r.mean(1, keepdims=True)).sum((0, 1)) / (count * (length - 1)) / total
+    lines += ["", "What the program leaves out in one transition, with eps estimated from the whole episode: the "
+                  "observed next value minus the predicted one, in the same units. For each scored coordinate, its "
+                  "root mean square, the share of its variance that a constant per episode would remove, and for the "
+                  "action coordinates that matter most the share that a straight line in a[i] would remove, as one "
+                  "line for all episodes / as a line of its own for every episode."]
+    varying = [i for i in range(commands.shape[-1]) if commands[:FIT, :, i].std() > 1e-9]
+    for j in range(r.shape[-1]):
+        shares = []
+        for i in varying:
+            x = commands[:FIT, :, i]
+            line = lambda x, y, axis: (((x - x.mean(axis, keepdims=True)) * (y - y.mean(axis, keepdims=True))).sum(
+                axis, keepdims=True) / np.square(x - x.mean(axis, keepdims=True)).sum(axis, keepdims=True).clip(1e-12)
+                ) * (x - x.mean(axis, keepdims=True)) + y.mean(axis, keepdims=True)
+            shared = 1 - np.square(r[..., j] - line(x, r[..., j], (0, 1))).sum() / (count * length - 2) / total[j]
+            own = 1 - np.square(r[..., j] - line(x, r[..., j], 1)).sum() / (count * (length - 2)) / total[j]
+            shares.append((own, shared, i))
+        lines.append(f"    {name(j)}  rms {np.sqrt(np.square(r[..., j]).mean()):.2f}; constant per episode "
+                     f"{100 * constant[j]:.0f}%; " + ", ".join(
+                         f"a[{i}] {100 * shared:.0f}% / {100 * own:.0f}%" for own, shared, i in sorted(shares)[:-7:-1]))
+    lines += ["", f"The same residuals in the {SHOWN} episodes shown above, row by row (one row per transition), as  "
+                  + " ".join(f"r{scored[i]}" for i in range(len(scored))) + "  with the eps estimated in the episode:"]
+    for e in range(SHOWN):
+        lines += ["", f"episode {e}   eps = {numbers(eps[e])}"] + [numbers(row, "{:.2f}") for row in r[e]]
+    return "\n".join(lines)
+
+
+def repair_prompt(job):
+    """REPAIR for the program of a cell and arm that its first scores select (the smallest held-out error)."""
+    root, arm, name = job
+    factual, _, scored = shown(root, arm)
+    source = (root / "llm" / arm / f"{name}.py").read_text(encoding="utf-8")
+    program = Written(source, factual["states"].shape[-1], factual["context"].shape[-1])
+    text = REPAIR.format(prompt=(root / "llm" / arm / "prompt.txt").read_text(encoding="utf-8"), source=source.strip(),
+                         report=report(program, factual, scored))
+    (root / "llm" / arm / "repair_prompt.txt").write_text(text, encoding="utf-8")
+    print("wrote", root / "llm" / arm / "repair_prompt.txt", "for", name, flush=True)
+
+
+def selected(programs, task, cell, arm, prefix=("candidate",)):
+    """The scored program of a cell and arm with the smallest held-out error, among those named ``prefix``_k."""
+    rows = [r for r in programs if (r["task"], r["cell"], r["arm"]) == (task, cell, arm) and "error" not in r
+            and r["name"].split("_")[0] in prefix]
+    return min(rows, key=lambda r: r["held"]) if rows else None
+
+
 def program_scores(job):
     """One written program on its cell: a program is text from a language model, so one that fails is a result."""
     root, arm, file = job
-    record = dict(task=root.parent.name, cell=root.name, arm=arm, name=file.stem)
+    record, kept = dict(task=root.parent.name, cell=root.name, arm=arm, name=file.stem), file.with_suffix(".score.json")
+    if kept.exists():
+        return io.read_json(kept)
     try:
         factual, population, scored = shown(root, arm)
         program = Written(file.read_text(encoding="utf-8"), factual["states"].shape[-1], factual["context"].shape[-1])
@@ -389,6 +490,7 @@ def program_scores(job):
                       fitted={k: v.tolist() for k, v in program.candidate.params(constants).items()})
     except Exception as error:
         record["error"] = f"{type(error).__name__}: {error}"[:300]
+    io.write_json(record, kept)
     print("scored", root.parent.name, root.name, arm, file.stem, record.get("error", ""), flush=True)
     return record
 
@@ -402,16 +504,17 @@ def summary(scores, programs):
               f"{show(linear['cwm']['segment'])} arc {show(linear['arc']['segment'])} by horizon "
               + " ".join(show(linear["arc"][f"h{h}"]) for h in HORIZONS))
         for arm in ARMS:
-            rows = [r for r in programs if (r["task"], r["cell"], r["arm"]) == (cell["task"], cell["cell"], arm)]
-            valid = [r for r in rows if "error" not in r]
-            for r in sorted(valid, key=lambda r: r["held"])[:1]:
-                print(f"  {arm:10s} {r['name']} of {len(valid)}/{len(rows)}: cwm {show(r['cwm']['segment'])} arc "
-                      f"{show(r['arc']['segment'])} by horizon " + " ".join(show(r["arc"][f"h{h}"]) for h in HORIZONS))
+            for label, prefix in (("first", ("candidate",)), ("repaired", ("candidate", "repair"))):
+                r = selected(programs, cell["task"], cell["cell"], arm, prefix)
+                if r:
+                    print(f"  {arm:10s} {label:8s} {r['name']:12s} cwm {show(r['cwm']['segment'])} arc "
+                          f"{show(r['arc']['segment'])} by horizon "
+                          + " ".join(show(r["arc"][f"h{h}"]) for h in HORIZONS))
 
 
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("stage", choices=["simulate", "score", "prompt", "generate", "programs", "table"])
+    p.add_argument("stage", choices=["simulate", "score", "prompt", "generate", "programs", "repair", "table"])
     p.add_argument("--task", nargs="+", choices=sorted(tasks.TASKS), default=sorted(tasks.TASKS))
     p.add_argument("--set", nargs="+", choices=sorted(SEEDS), default=sorted(SEEDS))
     p.add_argument("--gain", type=float, nargs="+", default=[1.], help="gain fractions to simulate")
@@ -424,11 +527,12 @@ if __name__ == "__main__":
     p.add_argument("--model", default="gpt-6-luna")
     p.add_argument("--effort", default="high")
     p.add_argument("-k", type=int, default=4, help="programs per cell and arm, one call each")
+    p.add_argument("--round", choices=["candidate", "repair"], default="candidate", help="what generate writes")
     p.add_argument("--workers", type=int, default=4)
     args = p.parse_args()
     roots = [root for task in args.task for root in sorted((OUT / task).glob(args.cell))]
     files = lambda: [(root, arm, f) for root in roots for arm in args.arm
-                     for f in sorted((root / "llm" / arm).glob("candidate_*.py"))]
+                     for f in sorted((root / "llm" / arm).glob("*_[0-9]*.py"))]
     if args.stage == "simulate":
         for task in args.task:
             for gain in args.gain:
@@ -446,7 +550,8 @@ if __name__ == "__main__":
                 out.write_text(prompt(root, arm), encoding="utf-8")
                 print("wrote", out, flush=True)
     elif args.stage == "generate":
-        jobs = [(root / "llm" / arm / "prompt.txt", root / "llm" / arm / f"candidate_{k}")
+        text = "prompt.txt" if args.round == "candidate" else "repair_prompt.txt"
+        jobs = [(root / "llm" / arm / text, root / "llm" / arm / f"{args.round}_{k}")
                 for root in roots for arm in args.arm for k in range(args.k)]
         jobs = [(text, out) for text, out in jobs if text.exists() and not out.with_suffix(".py").exists()]
         with concurrent.futures.ThreadPoolExecutor(args.workers) as pool:
@@ -454,6 +559,11 @@ if __name__ == "__main__":
                        for text, out in jobs}
             for future in concurrent.futures.as_completed(futures):
                 print(futures[future], future.result(), flush=True)
+    elif args.stage == "repair":
+        programs = io.read_json(OUT / "llm_scores.json")
+        jobs = [(root, arm, selected(programs, root.parent.name, root.name, arm)) for root in roots for arm in args.arm]
+        with concurrent.futures.ProcessPoolExecutor(args.workers) as pool:
+            list(pool.map(repair_prompt, [(root, arm, r["name"]) for root, arm, r in jobs if r]))
     elif args.stage == "programs":
         with concurrent.futures.ProcessPoolExecutor(args.workers) as pool:
             io.write_json(list(pool.map(program_scores, files())), OUT / "llm_scores.json")
