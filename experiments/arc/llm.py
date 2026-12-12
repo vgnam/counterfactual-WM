@@ -46,9 +46,10 @@ TOOLS = ["shell_tool", "unified_exec", "apps", "plugins", "multi_agent", "browse
 TOOLS += os.environ.get("CODEX_DISABLE", "").split()    # features of a newer codex that give the model a tool
 BUILTINS = dict(abs=abs, bool=bool, dict=dict, enumerate=enumerate, float=float, int=int, len=len, list=list,
                 max=max, min=min, range=range, sum=sum, tuple=tuple, zip=zip)
-FORBIDDEN = {"open", "exec", "eval", "compile", "globals", "locals", "getattr", "setattr", "input", "breakpoint",
-             "load", "save", "savez", "fromfile", "tofile", "loadtxt", "savetxt", "genfromtxt", "memmap",
-             "DataSource", "lib", "ctypeslib", "f2py", "testing"}
+FORBIDDEN = {"open", "exec", "eval", "compile", "globals", "locals", "getattr", "setattr", "input", "breakpoint"}
+# What reaches a file through numpy, refused as an attribute only: a program may call a variable ``load``.
+FILES = {"load", "save", "savez", "savez_compressed", "dump", "fromfile", "tofile", "loadtxt", "savetxt",
+         "genfromtxt", "memmap", "DataSource", "lib", "ctypeslib", "f2py", "testing"}
 HAND = '''
 LATENTS = [("gain_0", 1.0), ("offset_0", 0.5), ("gain_1", 1.0), ("offset_1", 0.5)]
 PARAMS = {"keep": [0.0, 0.0], "rate": [1.0, 1.0], "bias": [0.0, 0.0]}
@@ -152,7 +153,8 @@ class Candidate:
         for node in ast.walk(tree):
             name = getattr(node, "id", getattr(node, "attr", ""))
             private = name.startswith("_") and name != "_"           # a bare _ is a loop variable
-            if isinstance(node, (ast.Import, ast.ImportFrom)) or private or name in FORBIDDEN:
+            file = isinstance(node, ast.Attribute) and name in FILES
+            if isinstance(node, (ast.Import, ast.ImportFrom)) or private or file or name in FORBIDDEN:
                 raise ValueError(f"not allowed in a candidate: {ast.dump(node)[:80]}")
         space = dict(known, np=np, __builtins__=BUILTINS)
         exec(compile(tree, "candidate", "exec"), space)

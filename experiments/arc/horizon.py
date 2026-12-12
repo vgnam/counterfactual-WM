@@ -9,7 +9,8 @@
     python experiments/arc/horizon.py generate --round repair                    # .../repair_<k>.py, then programs
 
 The programs of another language model go to a folder of their own, with the same prompts: ``--writer llm_sol
---model gpt-6.2-sol`` on these stages (arc/horizon/llm_sol_scores.json).
+--model gpt-6.2-sol`` on these stages (arc/horizon/llm_sol_scores.json). ``--budget`` is the time a program gets
+for the fit of its constants, which the prompt does not state: a program that needs more is a failed one.
 
 An episode is two windows of H transitions under one fault: the context, then the segment that is queried. A
 counterfactual asks how the segment would have gone under another sequence of H actions. ``factual`` holds episodes
@@ -474,6 +475,12 @@ def repair_prompt(job):
     print("wrote", folder / "repair_prompt.txt", "for", name, flush=True)
 
 
+def allow(seconds):
+    """The budget of a fit, in a worker."""
+    global BUDGET
+    BUDGET = seconds
+
+
 def selected(programs, task, cell, arm, prefix=("candidate",)):
     """The scored program of a cell and arm with the smallest held-out error, among those named ``prefix``_k."""
     rows = [r for r in programs if (r["task"], r["cell"], r["arm"]) == (task, cell, arm) and "error" not in r
@@ -491,7 +498,7 @@ def program_scores(job):
         factual, population, scored = shown(root, arm)
         program = Written(file.read_text(encoding="utf-8"), factual["states"].shape[-1], factual["context"].shape[-1])
         scores, constants = evaluate(program, factual, population, scored)
-        record.update(scores, broadcasts=bool(program.candidate.broadcasts),
+        record.update(scores, broadcasts=bool(program.candidate.broadcasts), budget=BUDGET,
                       fitted={k: v.tolist() for k, v in program.candidate.params(constants).items()})
     except Exception as error:
         record["error"] = f"{type(error).__name__}: {error}"[:300]
@@ -535,6 +542,7 @@ if __name__ == "__main__":
     p.add_argument("--effort", default="high")
     p.add_argument("-k", type=int, default=4, help="programs per cell and arm, one call each")
     p.add_argument("--round", choices=["candidate", "repair"], default="candidate", help="what generate writes")
+    p.add_argument("--budget", type=float, default=BUDGET, help="seconds for the fit of a written program")
     p.add_argument("--workers", type=int, default=4)
     args = p.parse_args()
     roots = [root for task in args.task for root in sorted((OUT / task).glob(args.cell))]
@@ -570,10 +578,10 @@ if __name__ == "__main__":
     elif args.stage == "repair":
         programs = io.read_json(kept)
         jobs = [(root, arm, selected(programs, root.parent.name, root.name, arm)) for root in roots for arm in args.arm]
-        with concurrent.futures.ProcessPoolExecutor(args.workers) as pool:
+        with concurrent.futures.ProcessPoolExecutor(args.workers, initializer=allow, initargs=(args.budget,)) as pool:
             list(pool.map(repair_prompt, [(root / args.writer / arm, r["name"]) for root, arm, r in jobs if r]))
     elif args.stage == "programs":
-        with concurrent.futures.ProcessPoolExecutor(args.workers) as pool:
+        with concurrent.futures.ProcessPoolExecutor(args.workers, initializer=allow, initargs=(args.budget,)) as pool:
             io.write_json(list(pool.map(program_scores, files())), kept)
     if args.stage in ("score", "programs", "table"):
         summary(io.read_json(OUT / "scores.json"), io.read_json(kept) if kept.exists() else [])
