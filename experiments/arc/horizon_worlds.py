@@ -459,7 +459,7 @@ def programs(cell):
     """The programs that ARC adds to a world model: name -> (the window program g, its latents)."""
     factual, scored, task = cell.raw["factual"], cell.scored, cell.root.parent.name
     states, commands = horizon.episodes(factual)
-    linear = horizon.Linear(states[:FIT], factual["axes"])
+    linear = horizon.Linear(states[:FIT], factual["axes"], factual["scored"])
     found = dict(linear=(horizon.fit(linear, states, commands, scored, cell.unit)[1].g, linear.latents))
     file = OUT / "llm_scores.json"
     record = horizon.selected(io.read_json(file), task, cell.root.name, "described", ("candidate", "repair")) if (
@@ -522,9 +522,9 @@ def score_world(job):
 def summary(records):
     """R^2 (%) over the segment, per task: one row for every world model and kind of input."""
     arms = ("predictor", "other", "cwm", "shuffled", "arc/linear", "arc/described")
-    for task in sorted({r["task"] for r in records}):
-        print(f"\n{task:22s}" + "".join(f"{arm:>15s}" for arm in arms))
-        rows = sorted((r for r in records if r["task"] == task),
+    for task, cell in sorted({(r["task"], r["cell"]) for r in records}):
+        print(f"\n{task + ' ' + cell:22s}" + "".join(f"{arm:>15s}" for arm in arms))
+        rows = sorted((r for r in records if (r["task"], r["cell"]) == (task, cell)),
                       key=lambda r: (r["inputs"], r["model"], r.get("limit") or 0))
         for r in rows:
             label = r["model"] + (f" n={r['limit']}" if r.get("limit") else "")
@@ -544,8 +544,10 @@ if __name__ == "__main__":
     p.add_argument("--seed", type=int, default=0)
     p.add_argument("--device", default="cuda")
     p.add_argument("--workers", type=int, default=4)
+    p.add_argument("--cell", default="g100", help="the cells of each task, as a pattern (frames exist for g100 only)")
     args = p.parse_args()
-    roots = [OUT / task / "g100" for task in args.task]
+    roots = [root for task in args.task for root in sorted((OUT / task).glob(args.cell))
+             if (root / "corpus.npz").exists()]
     if args.stage == "encode":
         for task in args.task:
             encode(task, args.set, args.device)
@@ -558,6 +560,10 @@ if __name__ == "__main__":
         jobs = [(root, file.parent.name, args.device) for root in roots
                 for file in sorted((root / "worlds").glob("*/fit.pt"))]
         with concurrent.futures.ProcessPoolExecutor(args.workers, multiprocessing.get_context("spawn")) as pool:
-            io.write_json(list(pool.map(score_world, jobs)), OUT / "worlds.json")
+            scores = list(pool.map(score_world, jobs))
+        key = lambda r: (r["task"], r["cell"], r["inputs"], r["model"], r.get("limit"))
+        done = {key(r) for r in scores}                       # the world models that were not scored now keep theirs
+        old = io.read_json(OUT / "worlds.json") if (OUT / "worlds.json").exists() else []
+        io.write_json([r for r in old if key(r) not in done] + scores, OUT / "worlds.json")
     if args.stage in ("score", "table"):
         summary(io.read_json(OUT / "worlds.json"))

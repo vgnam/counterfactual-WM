@@ -1,4 +1,4 @@
-"""The ten tasks of the ARC benchmark: robot control from dm_control and Gymnasium-Robotics, in five levels.
+"""The tasks of the ARC benchmark. Ten of robot control from dm_control and Gymnasium-Robotics, in five levels:
 
     level                          dm_control          Gymnasium-Robotics
     1  free motion                 reacher             fetch_reach
@@ -14,6 +14,16 @@ for an episode. The environments are unchanged (cwm.sims.native); a ``Task`` onl
 tasks with an object to it by a scripted warm-up without fault (the gripper stops beside the block, fetch_push, or
 grasps and lifts it, fetch_pick), and reads the commands of hand_block as offsets from the current joint positions,
 so that the hand keeps the block. ``scored`` are the state coordinates in which counterfactuals are scored.
+
+ODRL adds the four locomotion robots of the off-dynamics benchmark of Lyu et al. (2024), as Gymnasium has them
+(HalfCheetah, Hopper, Walker2d, Ant; the last three do not end when the robot falls), and its shifts of the dynamics
+as hidden quantities of an episode (``FAULTS``, cwm.sims.native): the friction of every geom and gravity, each a
+multiple between 0.1 and 5, and ``kinematic``, the range of the joints ODRL restricts (``limited_joints``), a
+fraction between 0.2 and 1 of the native one. ODRL sets a few fixed levels in these ranges; here an episode draws
+its own. The state is positions and velocities, and the scored coordinates are those of the root.
+
+HiddenPhys adds two tasks of a Franka Panda whose hidden quantity is a physical property of what the arm holds, each
+with its own cell (experiments/arc/hiddenphys.py): the mass of a lifted cube and the force that frees a stiff door.
 """
 import numpy as np
 
@@ -42,13 +52,42 @@ TASKS = dict(
     hand_block=dict(family="hand", task="HandManipulateBlockDense-v1", level=5, axes=[0, 1], steps=4,
                     scored=[0, 1, 54, 55, 56], relative_control=True, camera_config=HAND_CAMERA),
 )
+ODRL = dict(
+    halfcheetah=dict(family="gym", task="HalfCheetah-v5", level=4, axes=[0, 1], steps=2, scored=[0, 1, 2],
+                     limited_joints=["bthigh", "fthigh"]),
+    hopper=dict(family="gym", task="Hopper-v5", level=4, axes=[0, 1], steps=10, scored=[0, 1, 2],
+                limited_joints=["leg_joint"], make=dict(terminate_when_unhealthy=False)),
+    walker=dict(family="gym", task="Walker2d-v5", level=4, axes=[0, 1], steps=10, scored=[0, 1, 2],
+                limited_joints=["thigh_joint", "thigh_left_joint"], make=dict(terminate_when_unhealthy=False)),
+    ant=dict(family="gym", task="Ant-v5", level=5, axes=[0, 1], steps=2, scored=[0, 1, 2],
+             limited_joints=["ankle_1", "ankle_2", "ankle_3", "ankle_4"], make=dict(terminate_when_unhealthy=False)),
+)
+HIDDENPHYS = dict(      # ``cell``: the hidden quantity; ``reach``: metres of the gripper's target for a command of 1
+    panda_lift=dict(family="hiddenphys", task="weight_sort", level=4, axes=[], steps=2, scored=[21, 22, 23],
+                    cell="mass", reach=.05),
+    panda_door=dict(family="hiddenphys", task="lock_or_stiff", level=3, axes=[], steps=2, scored=[21],
+                    cell="breakaway", reach=.009),
+)
+NUMBER = {name: i for i, name in enumerate(sorted(TASKS) + list(ODRL) + list(HIDDENPHYS))}    # kept as tasks are added
+TASKS.update(ODRL, **HIDDENPHYS)
+FAULTS = dict(friction="friction", gravity="gravity", kinematic="joint_range")     # cell: mechanism of the plant
 
 
-def spec(name, gain=1., seed=0, steps=None):
+def spec(name, gain=1., seed=0, steps=None, fault=None):
+    """A task with the gain fault of the dial or, with ``fault``, one of FAULTS (the commands are then exact). A
+    task of HiddenPhys has its own hidden quantity only."""
     task = dict(TASKS[name])
-    native = task.pop("steps")
-    return dict(DESIGN, **task, name=name, gain_fraction=gain, seed=seed,
-                native_steps_per_transition=steps or native)
+    native, own = task.pop("steps"), task.get("cell")
+    out = dict(DESIGN, **task, name=name, gain_fraction=gain, seed=seed, native_steps_per_transition=steps or native)
+    return dict(out, mechanism=own or FAULTS[fault], disturbance_scale=1., axes=[]) if fault or own else out
+
+
+def simulator(spec):
+    """The simulator of a task; the tasks of HiddenPhys need the environment of ForceHarness."""
+    if spec["family"] == "hiddenphys":
+        import hiddenphys
+        return hiddenphys.Task(spec)
+    return Task(spec)
 
 
 class Offsets:
@@ -76,10 +115,11 @@ class Offsets:
 class Task(NativeSimulator):
     def __init__(self, spec):
         super().__init__(spec)
-        if self.family != "dmc":                 # no time limit: a warm-up and the episode can exceed it
+        if self.family in ("fetch", "hand"):     # no time limit: a warm-up and the episode can exceed it
             self.episode_env = Offsets(self.env) if spec.get("relative_control") else self.env
 
-    def reset(self, seed):
+    def reset(self, seed, epsilon=None):
+        """The start of an episode. The hidden quantity is not used: these warm-ups run without fault."""
         super().reset(seed)
         if self.spec.get("warmup") == "push":
             block, gripper = self.last_ob["observation"][3:6], self.last_ob["observation"][:3]
@@ -115,8 +155,8 @@ class Task(NativeSimulator):
             self.last_ob = self.env.step(np.r_[move, fingers].astype(np.float32))[0]
 
     def state(self):
-        if self.family == "dmc":
-            data = self.env.physics.data
+        if self.family in ("dmc", "gym"):
+            data = self.env.physics.data if self.family == "dmc" else self.env.data
             state = np.r_[data.qpos, data.qvel]
         else:
             state = np.asarray(self.last_ob["observation"], dtype=np.float64).copy()
@@ -144,6 +184,10 @@ TITLES = dict(
                "HandReach).",
     hand_block="The Shadow Dexterous Hand, 24 joints driven by 20 actuators, holding a block on its palm "
                "(Gymnasium-Robotics, HandManipulateBlock).",
+    halfcheetah="A planar two-legged runner on flat ground, the half-cheetah (Gymnasium, HalfCheetah).",
+    hopper="A planar one-legged robot on flat ground, of a torso, a thigh, a leg and a foot (Gymnasium, Hopper).",
+    walker="A planar two-legged walker on flat ground, each leg of a thigh, a leg and a foot (Gymnasium, Walker2d).",
+    ant="A four-legged robot on flat ground, each leg with a hip and an ankle joint (Gymnasium, Ant).",
 )
 XYZ = ("x", "y", "z")
 FETCH = ([f"gripper position {c} (m)" for c in XYZ],
@@ -160,14 +204,19 @@ FETCH = ([f"gripper position {c} (m)" for c in XYZ],
 def describe(name, steps=None):
     """What the environment's documentation and model say about a task: the meaning and unit of every state and
     action coordinate, how an action becomes an actuator control, and the timing. Nothing about the fault."""
+    if TASKS[name]["family"] == "hiddenphys":
+        import hiddenphys
+        return hiddenphys.describe(name, spec(name, steps=steps))
     import mujoco
     sim = Task(spec(name, steps=steps))
     try:
         model = sim.env.physics.model.ptr if sim.family == "dmc" else sim.env.model
+        articulated = sim.family in ("dmc", "gym")
         named = lambda kind, i: mujoco.mj_id2name(model, kind, i).replace("robot0:", "")
         joint = lambda i: named(mujoco.mjtObj.mjOBJ_JOINT, i)
-        if sim.family == "dmc":
-            position, velocity, control = [], [], sim.env.control_timestep()
+        if articulated:
+            position, velocity = [], []
+            control = sim.env.control_timestep() if sim.family == "dmc" else sim.env.dt
             for j in range(model.njnt):
                 if model.jnt_type[j] == mujoco.mjtJoint.mjJNT_FREE:
                     position += [f"torso position {c} (m)" for c in XYZ] + [

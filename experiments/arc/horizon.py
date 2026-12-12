@@ -1,7 +1,8 @@
-"""ARC over several transitions on the ten tasks of experiments/arc/tasks.py: programs that are step functions.
+"""ARC over several transitions on the tasks of experiments/arc/tasks.py: programs that are step functions.
 
     python experiments/arc/horizon.py simulate --task reacher --set population   # arc/horizon/reacher/g100/
-    python experiments/arc/horizon.py score                                      # arc/horizon/scores.json
+    python experiments/arc/horizon.py simulate --task hopper --fault friction    # arc/horizon/hopper/friction/
+    python experiments/arc/horizon.py score --cell "*"                           # arc/horizon/scores.json
     python experiments/arc/horizon.py prompt                                     # g*/llm/<arm>/prompt.txt
     python experiments/arc/horizon.py generate --arm described                   # .../candidate_<k>.py (codex)
     python experiments/arc/horizon.py programs                                   # arc/horizon/llm_scores.json
@@ -112,42 +113,60 @@ ANONYMOUS = ("Its state s has {ds} coordinates and its action a has {da}. The co
              "and rescaled, those of a rescaled, and their order is arbitrary. Nothing else is known about the system.")
 
 
-def simulate(spec, parents, draws, actions):
-    """States (N, H + 1, D) of the context, its commands (N, H, A), the queried sequences (N, actions, H, A) and
-    the states (N, draws, actions, H, D) of the segment under each of them and each draw of eps (N, draws)."""
-    env = tasks.Task(spec)
+def rollouts(spec, first, last, draws, actions):
+    """The arrays of ``simulate`` for the parents first to last - 1."""
+    env = tasks.simulator(spec)
     try:
-        width = len(env.reset(spec["seed"]))
+        width, parents = len(env.reset(spec["seed"])), last - first
         states, truth = np.empty((parents, H + 1, width)), np.empty((parents, draws, actions, H, width))
         context, queries = np.empty((parents, H, env.action_dim)), np.empty((parents, actions, H, env.action_dim))
         eps = np.empty((parents, draws))
-        for i in range(parents):
+        for k, i in enumerate(range(first, last)):
             rng = np.random.default_rng(np.random.SeedSequence([spec["seed"], i]))
-            eps[i] = env.epsilon(rng.standard_normal(draws))
-            context[i] = env.fix_actions(rng.uniform(-env.action_limit, env.action_limit, context[i].shape))
-            queries[i] = env.fix_actions(rng.uniform(-env.action_limit, env.action_limit, queries[i].shape))
+            eps[k] = env.epsilon(rng.standard_normal(draws))
+            context[k] = env.fix_actions(rng.uniform(-env.action_limit, env.action_limit, context[k].shape))
+            queries[k] = env.fix_actions(rng.uniform(-env.action_limit, env.action_limit, queries[k].shape))
             for e in range(draws):
                 for j in range(actions):
-                    replay = [env.reset(spec["seed"] + i)] + [env.step(c, eps[i, 0]) for c in context[i]]
-                    truth[i, e, j] = [env.step(c, eps[i, e]) for c in queries[i, j]]
-            states[i] = replay
-            if (i + 1) % 32 == 0:
-                print(spec["name"], "parents", i + 1, "/", parents, flush=True)
-        return dict(states=states, context=context, queries=queries, epsilon=eps, truth=truth,
-                    scored=np.array(spec["scored"]), axes=np.array(spec["axes"]),
-                    gain_fraction=spec["gain_fraction"],
-                    parent_bootstrap_weights=np.random.default_rng(spec["seed"] + 317).multinomial(
-                        parents, np.full(parents, 1 / parents), size=512))
+                    replay = [env.reset(spec["seed"] + i, eps[k, 0])] + [env.step(c, eps[k, 0]) for c in context[k]]
+                    truth[k, e, j] = [env.step(c, eps[k, e]) for c in queries[k, j]]
+            states[k] = replay
+            if (k + 1) % 32 == 0:
+                print(spec["name"], "parents", i + 1, "/", last, flush=True)
+        return states, context, queries, eps, truth
     finally:
         env.close()
 
 
-def run(task, gain, name, sizes, folder=None):
-    out = OUT / task / (folder or f"g{round(100 * gain):03d}") / f"{name}.npz"
+def simulate(spec, parents, draws, actions, workers=1):
+    """States (N, H + 1, D) of the context, its commands (N, H, A), the queried sequences (N, actions, H, A) and
+    the states (N, draws, actions, H, D) of the segment under each of them and each draw of eps (N, draws). A parent
+    depends on the seed and on its number only, so that several processes can share the parents."""
+    bounds = np.linspace(0, parents, min(workers, parents) + 1).astype(int)
+    jobs = [(spec, int(a), int(b), draws, actions) for a, b in zip(bounds[:-1], bounds[1:])]
+    if len(jobs) == 1:
+        parts = [rollouts(*jobs[0])]
+    else:
+        with concurrent.futures.ProcessPoolExecutor(len(jobs)) as pool:
+            parts = list(pool.map(rollouts, *zip(*jobs)))
+    states, context, queries, eps, truth = (np.concatenate(part) for part in zip(*parts))
+    return dict(states=states, context=context, queries=queries, epsilon=eps, truth=truth,
+                scored=np.array(spec["scored"]), axes=np.array(spec["axes"], dtype=int),
+                gain_fraction=spec["gain_fraction"], mechanism=spec["mechanism"],
+                parent_bootstrap_weights=np.random.default_rng(spec["seed"] + 317).multinomial(
+                    parents, np.full(parents, 1 / parents), size=512))
+
+
+def run(task, gain, name, sizes, folder=None, fault=None):
+    """A set of a cell: g<gain> for the gain fault, the name of a fault of tasks.FAULTS, or the hidden quantity of
+    a task that has its own."""
+    cell = folder or tasks.TASKS[task].get("cell") or fault or f"g{round(100 * gain):03d}"
+    out = OUT / task / cell / f"{name}.npz"
     if not out.exists():
         size = dict(factual=(sizes["episodes"], 1, 1), population=(sizes["parents"], sizes["draws"], 4),
                     corpus=(sizes["corpus"], 1, 1))[name]
-        io.savez(out, **simulate(tasks.spec(task, gain, SEEDS[name], STEPS.get(task)), *size))
+        io.savez(out, **simulate(tasks.spec(task, gain, SEEDS[name], STEPS.get(task), fault), *size,
+                                 sizes["processes"]))
         print("done", out, flush=True)
 
 
@@ -186,27 +205,38 @@ def split(states, commands, scored, unit):
 
 
 class Linear:
-    """The program without mechanics: the change of the state is linear in the state and in the commands, and each
-    faulty axis (it is told which they are) has a gain and an offset latent on its command."""
+    """The program without mechanics: the change of the state is linear in the state and in the commands. Each
+    faulty axis (it is told which they are) has a gain and an offset latent on its command; where the fault is
+    not on the commands, each scored coordinate has a latent drift instead, constant in an episode and in units of
+    the spread of the coordinate's change."""
 
-    def __init__(self, states, axes):
+    def __init__(self, states, axes, scored=()):
         self.centre, deviation = states.mean((0, 1)), states.std((0, 1))
         self.deviation, self.axes, self.initial = np.where(deviation > 1e-9, deviation, 1.), list(axes), None
+        self.drift, self.unit = ([] if self.axes else list(scored)), spread(states)
         self.latents = tuple(arc.Latent(f"{kind}_{i}", coupling, std) for kind, coupling, std in (
-            ("gain", "multiplicative_gain", 1.), ("offset", "additive_force", .5)) for i in axes)
+            ("gain", "multiplicative_gain", 1.), ("offset", "additive_force", .5)) for i in axes) + tuple(
+            arc.Latent(f"drift_{i}", "additive_force", 1.) for i in self.drift)
+
+    def drifted(self, eps):
+        """The drift of the state in one transition, (..., D)."""
+        out = np.zeros(eps.shape[:-1] + self.unit.shape)
+        out[..., self.drift] = eps[..., 2 * len(self.axes):] * self.unit[self.drift]
+        return out
 
     def features(self, s, a, eps):
         u, n = np.array(a, dtype=float), len(self.axes)
-        u[..., self.axes] = u[..., self.axes] * (1 + eps[..., :n]) + eps[..., n:]
+        u[..., self.axes] = u[..., self.axes] * (1 + eps[..., :n]) + eps[..., n:2 * n]
         return np.concatenate((np.ones(u.shape[:-1] + (1,)), (s - self.centre) / self.deviation, u), -1)
 
     def step(self, constants):
-        return lambda s, a, eps: s + self.features(s, a, eps) @ constants.T
+        return lambda s, a, eps: s + self.features(s, a, eps) @ constants.T + self.drifted(eps)
 
     def solve(self, states, commands, eps, constants, unit):
         x = self.features(states[:, :-1], commands, eps)
         x = x.reshape(-1, x.shape[-1])
-        return np.linalg.lstsq(x, np.diff(states, axis=1).reshape(len(x), -1), rcond=None)[0].T
+        change = np.diff(states, axis=1) - self.drifted(eps)
+        return np.linalg.lstsq(x, change.reshape(len(x), -1), rcond=None)[0].T
 
 
 class Written:
@@ -350,7 +380,7 @@ def score_cell(root):
         s = metrics.simulator_only(part, w)
         simulator[name] = dict(copy=dict(r2=s["copy_r2"], ci95=s["copy_ci95"]), rho=s["rho"],
                                ideal=dict(r2=s["ideal_r2"], ci95=s["ideal_ci95"]), oracle=s["oracle_r2"])
-    linear, _ = evaluate(Linear(states[:FIT], factual["axes"]), factual, population, scored)
+    linear, _ = evaluate(Linear(states[:FIT], factual["axes"], scored), factual, population, scored)
     print("scored", root.parent.name, root.name, flush=True)
     return dict(task=root.parent.name, cell=root.name, gain_fraction=float(factual["gain_fraction"]),
                 population=list(population["truth"].shape[:3]), state=int(states.shape[-1]),
@@ -382,7 +412,7 @@ def shown(root, arm):
     factual = dict(np.load(root / "factual.npz"))
     population = dict(np.load(root / "population.npz")) if (root / "population.npz").exists() else None
     if arm == "anonymous":
-        view = View(factual, np.random.SeedSequence([20261211, sorted(tasks.TASKS).index(root.parent.name)]))
+        view = View(factual, np.random.SeedSequence([20261211, tasks.NUMBER[root.parent.name]]))
         factual, population = view.data(factual), population and view.data(population)
     return factual, population, factual["scored"]
 
@@ -534,7 +564,10 @@ if __name__ == "__main__":
     p.add_argument("--episodes", type=int, default=768)
     p.add_argument("--parents", type=int, default=256)
     p.add_argument("--draws", type=int, default=8)
-    p.add_argument("--folder", help="simulate into this folder of the task instead of g<gain>")
+    p.add_argument("--fault", nargs="+", choices=sorted(tasks.FAULTS), help="simulate these faults of the plant "
+                   "(each a cell of its name) instead of the gain fault")
+    p.add_argument("--processes", type=int, default=1, help="processes that share the parents of a simulated set")
+    p.add_argument("--folder", help="simulate into this folder of the task instead of g<gain> or <fault>")
     p.add_argument("--cell", default="g*", help="the cells of each task, as a pattern")
     p.add_argument("--arm", nargs="+", choices=ARMS, default=list(ARMS))
     p.add_argument("--model", default="gpt-6-luna")
@@ -551,13 +584,15 @@ if __name__ == "__main__":
     kept = OUT / f"{args.writer}_scores.json"
     if args.stage == "simulate":
         for task in args.task:
-            for gain in args.gain:
+            for gain, fault in [(1., f) for f in args.fault] if args.fault else [(g, None) for g in args.gain]:
                 for name in args.set:
-                    run(task, gain, name, vars(args), args.folder)
+                    run(task, gain, name, vars(args), args.folder, fault)
     elif args.stage == "score":
         with concurrent.futures.ProcessPoolExecutor(args.workers) as pool:
-            io.write_json(list(pool.map(score_cell, [r for r in roots if (r / "population.npz").exists()])),
-                          OUT / "scores.json")
+            scores = list(pool.map(score_cell, [r for r in roots if (r / "population.npz").exists()]))
+        done = {(r["task"], r["cell"]) for r in scores}       # the cells that were not scored now keep their record
+        old = io.read_json(OUT / "scores.json") if (OUT / "scores.json").exists() else []
+        io.write_json([r for r in old if (r["task"], r["cell"]) not in done] + scores, OUT / "scores.json")
     elif args.stage == "prompt":
         for root in roots:
             for arm in args.arm:

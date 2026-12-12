@@ -92,7 +92,7 @@ class View:
 
 
 def view(task, factual):
-    return View(factual, np.random.SeedSequence([20261211, sorted(tasks.TASKS).index(task)]))
+    return View(factual, np.random.SeedSequence([20261211, tasks.NUMBER[task]]))
 
 
 def prompt(s, a, y):

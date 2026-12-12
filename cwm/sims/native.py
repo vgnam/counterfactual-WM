@@ -8,6 +8,10 @@ enters through the command or the plant:
     lane_goal_bias       the biased command is a lateral lane offset, tracked by the native lane controller (Racetrack)
     body_force           a world-frame force eps F on one body during the transition    (external load)
     joint_damping        joint damping scaled by 1 + eps s d                              (plant parameter)
+    friction, gravity    every friction coefficient of every geom, or gravity, times a multiple in ODRL's range:
+                         10^v for v < 0 and 5^v for v > 0, v = s eps (0.1 to 5 for s = 1)
+    joint_range          the range of the ``limited_joints`` scaled by 0.6 + 0.4 v (0.2 to 1, ODRL's kinematic
+                         shift), about zero or, for a range that excludes zero, about its bound nearest zero
 
 eps = tanh(driver) is held for ``native_steps_per_transition`` native steps. Python 3.7 compatible (PassWater).
 """
@@ -18,7 +22,7 @@ import numpy as np
 from cwm.sims.fields import native_field
 
 COMMAND = {"actuator_bias", "actuator_affine", "position_goal_bias", "lane_goal_bias"}
-PLANT = {"joint_damping", "body_force"}
+PLANT = {"joint_damping", "body_force", "friction", "gravity", "joint_range"}
 
 
 class NativeSimulator:
@@ -47,6 +51,11 @@ class NativeSimulator:
             from dm_control import suite
             domain, task = spec["task"].split("/")
             self.env = suite.load(domain, task, task_kwargs={"random": self.seed})
+        elif self.family == "gym":
+            import gymnasium as gym
+            self.env = gym.make(spec["task"], render_mode="rgb_array", width=224, height=224,
+                                **spec.get("make", {})).unwrapped
+            self.episode_env = self.env
         elif self.family == "highway":
             import gymnasium as gym
             import highway_env  # noqa: F401 (registers the environments)
@@ -103,24 +112,46 @@ class NativeSimulator:
             self.plant_dofs = np.array([model.jnt_dofadr[model.actuator_trnid[a, 0]] for a in axes])
             self.plant_signs = self.direction[axes]
             self.nominal_damping = model.dof_damping[self.plant_dofs].copy()
-        else:
+        elif self.mechanism == "body_force":
             self.plant_body = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_BODY, self.spec["force_body"])
             self.force_vector = np.asarray(self.spec["force_vector"], dtype=float)
+        elif self.mechanism == "joint_range":
+            self.plant_joints = [mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_JOINT, name)
+                                 for name in self.spec["limited_joints"]]
+            self.nominal = model.jnt_range[self.plant_joints].copy()
+            nearest = np.where(np.abs(self.nominal[:, :1]) < np.abs(self.nominal[:, 1:]), self.nominal[:, :1],
+                               self.nominal[:, 1:])
+            self.anchor = np.where(self.nominal[:, :1] * self.nominal[:, 1:] < 0, 0., nearest)
+        else:
+            self.nominal = (model.geom_friction if self.mechanism == "friction" else model.opt.gravity).copy()
 
     @contextmanager
     def _disturbed_plant(self, value):
         """The disturbed plant for one native step; the nominal plant is restored afterwards."""
+        model, multiple = self.plant_model, (5. if value > 0 else 10.) ** value
         if self.mechanism == "joint_damping":
-            self.plant_model.dof_damping[self.plant_dofs] = self.nominal_damping * (1 + value * self.plant_signs)
-        else:
+            model.dof_damping[self.plant_dofs] = self.nominal_damping * (1 + value * self.plant_signs)
+        elif self.mechanism == "body_force":
             self.plant_data.xfrc_applied[self.plant_body, :3] = value * self.force_vector
+        elif self.mechanism == "joint_range":
+            model.jnt_range[self.plant_joints] = self.anchor + (.6 + .4 * value) * (self.nominal - self.anchor)
+        elif self.mechanism == "friction":
+            model.geom_friction[:] = self.nominal * multiple
+        else:
+            model.opt.gravity[:] = self.nominal * multiple
         try:
             yield
         finally:
             if self.mechanism == "joint_damping":
-                self.plant_model.dof_damping[self.plant_dofs] = self.nominal_damping
-            else:
+                model.dof_damping[self.plant_dofs] = self.nominal_damping
+            elif self.mechanism == "body_force":
                 self.plant_data.xfrc_applied[self.plant_body, :3] = 0.0
+            elif self.mechanism == "joint_range":
+                model.jnt_range[self.plant_joints] = self.nominal
+            elif self.mechanism == "friction":
+                model.geom_friction[:] = self.nominal
+            else:
+                model.opt.gravity[:] = self.nominal
 
     def _glass_step(self, action):
         """PassWater moves the glass shapes before clipping its reported position; clip first, so the simulated
