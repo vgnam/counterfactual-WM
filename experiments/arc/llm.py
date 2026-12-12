@@ -44,6 +44,9 @@ TOOLS = ["shell_tool", "unified_exec", "apps", "plugins", "multi_agent", "browse
          "computer_use", "image_generation", "view_image", "skill_search", "sleep_tool", "tool_suggest", "hooks",
          "goals", "personality", "remote_plugin", "in_app_browser", "workspace_dependencies"]
 TOOLS += os.environ.get("CODEX_DISABLE", "").split()    # features of a newer codex that give the model a tool
+CLAUDE_BINARY = os.environ.get("CLAUDE_BINARY", "claude")
+CLAUDE = ["-p", "--tools", "", "--strict-mcp-config", "--disable-slash-commands", "--setting-sources", "",
+          "--no-session-persistence", "--system-prompt", SYSTEM, "--output-format", "stream-json", "--verbose"]
 BUILTINS = dict(abs=abs, bool=bool, dict=dict, enumerate=enumerate, float=float, int=int, len=len, list=list,
                 max=max, min=min, range=range, sum=sum, tuple=tuple, zip=zip)
 FORBIDDEN = {"open", "exec", "eval", "compile", "globals", "locals", "getattr", "setattr", "input", "breakpoint"}
@@ -109,10 +112,42 @@ def prompt(s, a):
                          header=f"{names('s', ds)} | {names('a', da)} | {names('s', ds, chr(39))}")
 
 
+def keep(out, reply, usage, **record):
+    """A reply as ``out``.txt, its last code block as .py and the record of the call as .json."""
+    out.with_suffix(".txt").write_text(reply, encoding="utf-8")
+    blocks = re.findall(r"```(?:python)?\n(.*?)```", reply, re.S)
+    out.with_suffix(".py").write_text(blocks[-1] if blocks else reply, encoding="utf-8")
+    io.write_json(dict(record, usage=usage), out.with_suffix(".json"))
+    return usage
+
+
+def claude(text, out, model, effort):
+    """One completion of a Claude model through Claude Code's print mode: no tools, MCP servers, skills or settings,
+    SYSTEM in place of its system prompt, an empty directory (so no project instructions or memory), and none of the
+    variables of a session it may be started from. A call that was offered a tool or took a second turn is refused."""
+    env = {k: v for k, v in os.environ.items() if not k.startswith("CLAUDE")}
+    with tempfile.TemporaryDirectory() as empty:
+        run = subprocess.run([CLAUDE_BINARY, *CLAUDE, "--model", model, "--effort", effort], input=text, cwd=empty,
+                             capture_output=True, text=True, encoding="utf-8", env=env)
+    events = [json.loads(line) for line in run.stdout.splitlines() if line.startswith("{")]
+    start = next((e for e in events if (e["type"], e.get("subtype")) == ("system", "init")), {})
+    result = next((e for e in events if e["type"] == "result"), {})
+    kinds = sorted({b["type"] for e in events if e["type"] == "assistant" for b in e["message"]["content"]})
+    offered = start.get("tools", ["?"]) + start.get("mcp_servers", ["?"]) + start.get("skills", ["?"])
+    if offered or result.get("is_error", True) or result.get("num_turns") != 1 or set(kinds) - {"text", "thinking"}:
+        raise RuntimeError(f"{out.name}: not a plain completion: {kinds} {offered} {run.stdout[-500:]} "
+                           f"{run.stderr[-500:]}")
+    return keep(out, result["result"], result["usage"], model=start["model"], reasoning_effort=effort, items=kinds,
+                cost_usd=result.get("total_cost_usd"))
+
+
 def call(text, out, model, effort):
-    """One completion through codex, written to ``out``.txt (reply), .py (its program) and .json (usage). A codex
-    that keeps a code tool on for its model is run with the tool's host disabled (CODEX_DISABLE=code_mode_host): the
-    tool then fails closed, nothing is executed, and the calls the model still made are counted."""
+    """One completion through codex, written to ``out``.txt (reply), .py (its program) and .json (usage); a Claude
+    model goes through ``claude``. A codex that keeps a code tool on for its model is run with the tool's host
+    disabled (CODEX_DISABLE=code_mode_host): the tool then fails closed, nothing is executed, and the calls the
+    model still made are counted."""
+    if model.startswith("claude"):
+        return claude(text, out, model, effort)
     with tempfile.TemporaryDirectory() as empty:
         system = Path(empty) / "system.txt"
         system.write_text(SYSTEM)
@@ -132,13 +167,8 @@ def call(text, out, model, effort):
     if set(kinds) - {"agent_message", "reasoning"} or len(replies) != 1:
         raise RuntimeError(f"{out.name}: not a plain completion: {kinds} {run.stdout[-500:]} {run.stderr[-500:]}")
     usage = next(e["usage"] for e in events if e["type"] == "turn.completed")
-    out.with_suffix(".txt").write_text(replies[0], encoding="utf-8")
-    blocks = re.findall(r"```(?:python)?\n(.*?)```", replies[0], re.S)
-    out.with_suffix(".py").write_text(blocks[-1] if blocks else replies[0], encoding="utf-8")
     refused = run.stderr.count("error=code-mode host is disabled")
-    io.write_json(dict(model=model, reasoning_effort=effort, items=kinds, usage=usage, refused_tool_calls=refused),
-                  out.with_suffix(".json"))
-    return usage
+    return keep(out, replies[0], usage, model=model, reasoning_effort=effort, items=kinds, refused_tool_calls=refused)
 
 
 class Candidate:
