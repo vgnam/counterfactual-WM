@@ -29,9 +29,14 @@ from pathlib import Path
 
 import numpy as np
 
-import gain_dial
 from cwm import arc, io
-from gain_dial import OUT, PREFIX, WRIST
+
+if __package__:
+    from . import gain_dial
+else:
+    import gain_dial
+
+OUT, PREFIX, WRIST = gain_dial.OUT, gain_dial.PREFIX, gain_dial.WRIST
 
 FIT, SHOWN, MOST = 614, 16, 6           # fitting episodes; episodes in the prompt; latents a candidate may declare
 SYSTEM = "You are a helpful assistant. Answer the user's message directly."
